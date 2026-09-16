@@ -1,0 +1,55 @@
+# Changelog
+
+All notable Time Capture changes are summarized here.
+
+## v1.3.2 - Clickable reminder notifications
+
+- Clicking a Windows notification now opens or foregrounds the pending activity logging popup.
+- Notification clicks fall back to the main Time Capture window when there is no pending interval.
+- No database migration required.
+
+## v1.3.1 - Bulk pending skip
+
+- Added **Skip Remaining...** when multiple intervals are pending.
+- Added **Skip & End Day** for clearing forgotten late-day intervals and returning to Idle.
+- Bulk skip changes only pending interval records; logged activity remains untouched.
+
+## v1.3 - Weekly automation export
+
+- Added **Export This Week** to the main window and tray menu.
+- Added predictable weekly filenames: `TimeCapture_Week_YYYY-MM-DD_to_YYYY-MM-DD.xlsx`.
+- Added optional automatic Friday export after **Save & End Day**.
+- Defers the Friday automation file while older pending intervals remain unresolved.
+- Deferred weekly export survives an application restart.
+
+## v1.2.1 - Weekly display patch
+
+- Added Monday-Friday daily logged-hour breakdown to the **This Week** card.
+- Retained a simple weekly total without target or remaining-hours calculations.
+
+## v1.2 - Usability and polish
+
+- Simplified main-window status wording.
+- Renamed **Next boundary** to **Next reminder**.
+- Added the **Keep working. We'll keep track.** subtitle.
+- Added the current-week hours card.
+- Reduced reminder-window height.
+- **Same as Last** now copies projects and notes.
+- Added **Save & End Day** behavior.
+
+## v1.1 - Fixed intervals and filtered exports
+
+- Decoupled reminder response time from the capture clock.
+- Added durable pending capture intervals and schema version 2.
+- Added date-range and preset Excel exports.
+- Included the Excel AutoFilter repair fix from the alpha version.
+
+## v1.0 - Initial alpha
+
+- Windows tray application.
+- SQLite activity storage.
+- Project workbook support.
+- 30-minute reminders.
+- Multi-project allocation.
+- Excel master export.
+- Settings, logs, tray commands, and PyInstaller build support.
