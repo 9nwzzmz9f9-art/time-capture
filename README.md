@@ -1,0 +1,176 @@
+# Time Capture
+
+**Current version: v1.3.2**
+
+Time Capture is a lightweight Windows desktop application for capturing work activity in fixed intervals without reconstructing the day later. It runs primarily from the Windows system tray and stores activity locally in SQLite.
+
+The design goal is intentionally narrow: answer **"What have you been working on?"** every so often, then let the captured activity feed support timesheets and downstream automation.
+
+## Current features
+
+- Windows tray application built with Python and PySide6.
+- Fixed capture intervals that do not drift when reminders are answered late.
+- Durable pending interval queue stored in SQLite.
+- Multi-project selection with equal time allocation.
+- Notes for each activity interval.
+- **Same as Last** copies the previous project selection and notes.
+- **Save & End Day** logs the displayed interval and stops the workday.
+- **Skip Remaining** clears a backlog of pending intervals in one action.
+- Pause / resume support.
+- Current Monday-Friday hours shown by day and as a weekly total.
+- Full-history Excel master export.
+- Filtered exports by common date ranges or custom range.
+- Predictable **Export This Week** workbook for automation.
+- Optional automatic Friday weekly export after the final pending interval is resolved.
+- Project list maintained through `ProjectList.xlsx` and the in-app Add Project command.
+- Full-screen presentation reminder deferral.
+- Local logging and crash diagnostics.
+
+## Data model
+
+SQLite is the authoritative activity history. Excel files are outputs, not the primary database.
+
+A completed interval can create multiple activity rows when more than one project is selected. The `Hours` value in the Excel export is therefore the authoritative project allocation; do not infer project hours only from Start and End times.
+
+See [docs/DATABASE_SCHEMA.md](docs/DATABASE_SCHEMA.md) for the current schema.
+
+## Quick start on Windows
+
+> **Use a short local path.** PySide6 contains deeply nested package files and can hit Windows path-length limits when installed under a long OneDrive path. `C:\TC\TimeCapture` is a good development location.
+
+1. Download or clone this repository to a short local folder.
+2. Double-click `setup_windows.bat` once.
+3. Double-click `run_timecapture.bat`.
+4. Use the system-tray icon and select **Start Day**.
+5. On first launch, Time Capture creates its runtime folders, `Config/settings.json`, a blank `ProjectList.xlsx`, and the SQLite database as needed.
+
+For startup troubleshooting, run `diagnose_startup.bat` instead.
+
+## Daily workflow
+
+With a 30-minute interval, starting the day at 8:00 AM creates fixed blocks such as:
+
+```text
+8:00-8:30
+8:30-9:00
+9:00-9:30
+9:30-10:00
+```
+
+Answering the 8:30 reminder at 8:47 does not move the later boundaries. Missed completed intervals remain pending until they are logged or skipped.
+
+The normal end-of-day workflow is:
+
+```text
+Select project(s)
+      ->
+Enter/edit notes
+      ->
+Save & End Day
+```
+
+If the app was accidentally left running and many intervals accumulated, use **Skip Remaining...** and optionally **Skip & End Day**.
+
+## Weekly automation export
+
+**Export This Week** creates a Monday-through-Friday file using a predictable filename:
+
+```text
+TimeCapture_Week_2026-08-10_to_2026-08-14.xlsx
+```
+
+When **Automatically export the current workweek when Friday ends** is enabled, a Friday **Save & End Day** creates the weekly export after all older pending intervals are resolved. The export folder can be pointed at a locally synchronized OneDrive folder for downstream Power Automate / Copilot workflows.
+
+See [docs/AUTOMATION_HANDOFF.md](docs/AUTOMATION_HANDOFF.md) for the workbook format and intended downstream processing.
+
+## Repository safety
+
+This repository is configured to **exclude runtime/user data** that may contain project or client information:
+
+- `ProjectList.xlsx`
+- `Config/settings.json`
+- `Database/`
+- `Exports/`
+- `Logs/`
+- `Backups/`
+- `.venv/`
+- build output
+
+Review `git status` before every push. Do not force-add ignored runtime files unless you have intentionally sanitized them.
+
+Because this application was developed for a work workflow, a **private repository is the safest default unless your organization has approved broader publication**. No open-source license is included in this repository.
+
+
+### Clickable reminder notifications
+
+When a Time Capture Windows notification is clicked and an interval is pending, the activity logging popup is brought to the foreground. If no interval is pending, the main Time Capture window opens instead.
+
+## Development
+
+### Run tests
+
+After setup:
+
+```bat
+run_tests.bat
+```
+
+Or from a command prompt:
+
+```bat
+set PYTHONPATH=%CD%\src
+.venv\Scripts\python.exe -m unittest discover -s tests -v
+```
+
+The v1.3.2 core suite contains 20 tests covering configuration, database behavior and migration, fixed intervals, bulk pending skip, projects, Excel exports, weekly totals, and weekly automation exports.
+
+### Build a portable executable
+
+```bat
+build_exe.bat
+```
+
+The PyInstaller one-folder build is created under:
+
+```text
+dist\TimeCapture\
+```
+
+The packaged application does not require Python on the recipient machine. Broader organizational distribution should eventually use an approved installer and code signing.
+
+## Project structure
+
+```text
+TimeCapture/
+├─ .github/workflows/       GitHub Actions tests
+├─ Assets/                  Icons/assets placeholder
+├─ Config/                  Runtime settings location (settings ignored by Git)
+├─ Database/                Runtime SQLite location (contents ignored by Git)
+├─ Exports/                 Runtime Excel output (contents ignored by Git)
+├─ Logs/                    Runtime logs (contents ignored by Git)
+├─ docs/                    Design, architecture, release and automation docs
+├─ src/timecapture/         Application source
+├─ tests/                   Core automated tests
+├─ build_exe.bat            PyInstaller build
+├─ diagnose_startup.bat     Console diagnostic launch
+├─ run_tests.bat            Test runner
+├─ run_timecapture.bat      Normal launch
+├─ setup_windows.bat        Creates virtual environment and installs dependencies
+├─ TimeCapture.spec         PyInstaller specification
+└─ pyproject.toml           Package metadata
+```
+
+## Documentation
+
+- [Architecture](docs/ARCHITECTURE.md)
+- [Database schema](docs/DATABASE_SCHEMA.md)
+- [Testing](docs/TESTING.md)
+- [Deployment](docs/DEPLOYMENT.md)
+- [Automation handoff](docs/AUTOMATION_HANDOFF.md)
+- [Roadmap](docs/ROADMAP.md)
+- [Release process](docs/RELEASE_PROCESS.md)
+- [Changelog](CHANGELOG.md)
+
+## Status
+
+The capture workflow is currently stable in day-to-day use. Near-term work should favor small quality-of-life changes and downstream timesheet automation rather than expanding the core application into a project-management system.
