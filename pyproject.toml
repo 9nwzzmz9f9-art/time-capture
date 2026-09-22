@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "timecapture"
-version = "1.3.2"
+version = "1.4.0"
 description = "A low-friction Windows activity capture tool."
 requires-python = ">=3.12"
 dependencies = [

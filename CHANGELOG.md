@@ -2,6 +2,16 @@
 
 All notable Time Capture changes are summarized here.
 
+## v1.4.0 - Per-project notes and deterministic summaries
+
+- Added one note field per selected project while preserving equal time allocation.
+- Blank notes inherit only from the same project in the immediately preceding contiguous interval.
+- Skipped intervals, gaps, project switches, and day changes break continuation.
+- Added deterministic Date -> Project -> Note consolidation and contiguous time-range merging.
+- Added in-app Weekly Summary with Daily and Detailed / Audit tabs and clipboard copy.
+- Weekly and filtered exports now add Daily Summary and Detailed Summary worksheets while preserving the raw Time Capture Log sheet.
+- Existing SQLite data remains valid; no schema migration is required.
+
 ## v1.3.2 - Clickable reminder notifications
 
 - Clicking a Windows notification now opens or foregrounds the pending activity logging popup.

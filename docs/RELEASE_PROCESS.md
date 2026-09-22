@@ -28,8 +28,8 @@ Merge to `main` after testing.
 ## 4. Tag the release
 
 ```bat
-git tag -a v1.3.2 -m "Time Capture v1.3.2"
-git push origin v1.3.2
+git tag -a v1.4.0 -m "Time Capture v1.4.0"
+git push origin v1.4.0
 ```
 
 ## 5. Optional GitHub Release

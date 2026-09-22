@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
 )
 
 from timecapture.config import ConfigManager
+from timecapture.consolidation import ActivityConsolidator
 from timecapture.database import DatabaseManager
 from timecapture.exporter import ExcelExporter
 from timecapture.interruption import InterruptionGuard
@@ -31,6 +32,7 @@ from timecapture.ui.control_window import ControlWindow
 from timecapture.ui.export_dialog import ExportDialog
 from timecapture.ui.reminder_dialog import ReminderDialog
 from timecapture.ui.settings_dialog import SettingsDialog
+from timecapture.ui.summary_dialog import SummaryDialog
 from timecapture.ui.styles import apply_theme, make_app_icon
 
 
@@ -67,6 +69,7 @@ class TimeCaptureController(QObject):
         self.projects.ensure_workbook()
         self.project_names = self.projects.sync_to_database()
         self.exporter = ExcelExporter(self.database, config.export_path)
+        self.consolidator = ActivityConsolidator(self.database)
         self.interruption_guard = InterruptionGuard()
 
         self.scheduler = ReminderScheduler(self)
@@ -91,6 +94,7 @@ class TimeCaptureController(QObject):
         self.control_window.settings_requested.connect(self.show_settings)
         self.control_window.export_requested.connect(self.show_export_dialog)
         self.control_window.export_week_requested.connect(self.export_this_week)
+        self.control_window.summary_requested.connect(self.show_weekly_summary)
 
         self.tray = QSystemTrayIcon(self.icon, self.app)
         self.tray.setToolTip("Time Capture — Idle")
@@ -378,13 +382,12 @@ class TimeCaptureController(QObject):
 
         self._prompt_timer.stop()
         self._displayed_interval_id = interval.id
-        last_projects, last_notes = self.database.last_activity_context()
+        last_context = self.consolidator.latest_context()
         self._reminder_dialog.prepare(
             interval.start_time,
             interval.end_time,
             self.project_names,
-            last_projects,
-            last_notes,
+            last_context,
             self.database.pending_interval_count(),
         )
         self._reminder_dialog.show()
@@ -398,7 +401,9 @@ class TimeCaptureController(QObject):
         )
         self.logger.info("Reminder displayed for interval id=%s", interval.id)
 
-    def _save_activity(self, selected_projects: list[str], notes: str) -> None:
+    def _save_activity(
+        self, selected_projects: list[str], notes_by_project: dict[str, str]
+    ) -> None:
         interval = self.database.oldest_pending_interval()
         if (
             interval is None
@@ -417,7 +422,7 @@ class TimeCaptureController(QObject):
                 end_time=interval.end_time,
                 duration_minutes=split_minutes,
                 project=project,
-                notes=notes,
+                notes=notes_by_project.get(project, ""),
             )
             for project in selected_projects
         ]
@@ -438,7 +443,9 @@ class TimeCaptureController(QObject):
                 "The database was updated, but the master Excel file may be open.",
             )
 
-    def _save_and_end_day(self, selected_projects: list[str], notes: str) -> None:
+    def _save_and_end_day(
+        self, selected_projects: list[str], notes_by_project: dict[str, str]
+    ) -> None:
         interval = self.database.oldest_pending_interval()
         if (
             interval is None
@@ -458,7 +465,7 @@ class TimeCaptureController(QObject):
                 end_time=interval.end_time,
                 duration_minutes=split_minutes,
                 project=project,
-                notes=notes,
+                notes=notes_by_project.get(project, ""),
             )
             for project in selected_projects
         ]
@@ -619,7 +626,9 @@ class TimeCaptureController(QObject):
         friday = monday + timedelta(days=4)
         destination = self.exporter.weekly_export_path(monday, friday)
         try:
-            path = self.exporter.export(monday, friday, destination)
+            path = self.exporter.export(
+                monday, friday, destination, include_summary=True
+            )
         except PermissionError:
             self.logger.warning("Weekly Excel export is locked: %s", destination)
             if not silent:
@@ -690,7 +699,9 @@ class TimeCaptureController(QObject):
         start_date, end_date = dialog.selected_range()
         destination = self.exporter.filtered_export_path(start_date, end_date)
         try:
-            path = self.exporter.export(start_date, end_date, destination)
+            path = self.exporter.export(
+                start_date, end_date, destination, include_summary=True
+            )
         except PermissionError:
             self.logger.warning("Filtered Excel export is locked: %s", destination)
             QMessageBox.warning(
@@ -710,6 +721,21 @@ class TimeCaptureController(QObject):
             end_date,
             path,
         )
+
+    def show_weekly_summary(self) -> None:
+        today = datetime.now().astimezone().date()
+        monday, friday = self.exporter.workweek_range(today)
+        entries = self.consolidator.consolidate(monday, friday)
+        daily_text = self.consolidator.format_daily_summary(entries)
+        detailed_text = self.consolidator.format_detailed_summary(entries)
+        dialog = SummaryDialog(
+            f"Weekly Summary — {monday.strftime('%b %d')} to {friday.strftime('%b %d, %Y')}",
+            daily_text,
+            detailed_text,
+            self.control_window,
+        )
+        dialog.setWindowIcon(self.icon)
+        dialog.exec()
 
     def show_settings(self) -> None:
         if self._settings_dialog is not None:

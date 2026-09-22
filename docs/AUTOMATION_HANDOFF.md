@@ -2,17 +2,18 @@
 
 ## Objective
 
-Time Capture records low-friction activity intervals throughout the workday. The intended downstream workflow is:
+Time Capture records low-friction activity intervals throughout the workday. Beginning with v1.4, the application performs deterministic consolidation itself, so an LLM is no longer required simply to group repeated entries.
+
+A downstream workflow can now be as simple as:
 
 ```text
 Time Capture
     -> weekly Excel file
     -> OneDrive synced folder
-    -> Power Automate / Copilot / other automation
-    -> consolidated weekly timesheet notes
+    -> copy/use deterministic summary directly
 ```
 
-Time Capture itself should remain the factual activity ledger. AI should be used downstream for consolidation, categorization, and wording rather than changing recorded hours.
+Optional Power Automate / Copilot processing can still be added later for wording, formatting, or destination-specific automation.
 
 ## Weekly file
 
@@ -24,17 +25,13 @@ TimeCapture_Week_YYYY-MM-DD_to_YYYY-MM-DD.xlsx
 
 Regenerating the same week replaces that file rather than creating numbered copies.
 
-If the Friday auto-export setting is enabled, Friday `Save & End Day` generates the weekly file after older pending intervals have been resolved. This avoids triggering an automation on an incomplete workweek.
+If the Friday auto-export setting is enabled, Friday `Save & End Day` generates the weekly file after older pending intervals have been resolved.
 
-## Workbook format
+## Workbook sheets
 
-Worksheet name:
+### `Time Capture Log`
 
-```text
-Time Capture Log
-```
-
-Columns:
+The raw factual ledger. Columns remain:
 
 | Column | Meaning |
 |---|---|
@@ -43,40 +40,31 @@ Columns:
 | `End` | Interval end time |
 | `Project` | Selected project |
 | `Hours` | Decimal hours allocated to this project row |
-| `Notes` | User-entered description |
+| `Notes` | Raw user-entered note; intentionally blank notes remain blank |
 
-Important: a time interval can be split across multiple projects. The `Hours` column is the authoritative allocation and should be preserved exactly during downstream processing.
+A time interval can be split across multiple projects. `Hours` is the authoritative allocation and should be preserved exactly.
 
-## Desired AI transformation
+### `Daily Summary`
 
-Raw activity rows should be summarized by:
+Deterministic Date -> Project -> Note totals. It includes project-level and note-level hours after applying the strict continuation rule.
 
-1. Day
-2. Project
-3. Logical task/activity based primarily on Notes
-4. Total hours
+### `Detailed Summary`
 
-The output should also retain source time intervals somewhere for quick audit/reference.
+The same deterministic note-level totals plus the underlying merged time ranges for audit/reference.
 
-Example concept:
+## Blank-note continuation rule
 
-```text
-MONDAY
+A blank note inherits the previous effective note only when the same project was present in the immediately preceding contiguous interval.
 
-Project A - 1.5 hr
-- Report revisions - 1.0 hr
-- Figure updates - 0.5 hr
+The chain is broken by a skipped/pending interval, a project switch, a time gap/pause, or a new calendar day. Time Capture never searches backward through older work to find a note.
 
-Project B - 0.5 hr
-- Client call - 0.5 hr
-```
+## Optional AI use
 
-## Processing rules
+If AI is used downstream, treat the `Daily Summary` and `Detailed Summary` sheets as already-authoritative grouping. AI should be limited to tasks such as:
 
-- Preserve the sum of source `Hours` exactly.
-- Do not infer hours from Start/End when a row's Hours value is available.
-- Do not invent work unsupported by the workbook.
-- Use Notes as the primary basis for task grouping.
-- Blank or imperfect Notes are acceptable; keep ambiguous work unclassified rather than fabricating detail.
-- Similar consecutive descriptions may be consolidated when the meaning is clear.
-- Organize the final response for quick review and copying into a corporate timesheet, not for analytics.
+- shortening or polishing wording;
+- mapping summary text into a corporate timesheet format;
+- creating a weekly accomplishments narrative;
+- flagging unclear `(No note)` entries for review.
+
+AI should not change the recorded hours or reassign activity between projects unless the user explicitly reviews and approves that change.

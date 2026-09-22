@@ -3,7 +3,6 @@ from __future__ import annotations
 from datetime import datetime
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QTextCursor
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QDialog,
@@ -13,14 +12,15 @@ from PySide6.QtWidgets import (
     QListWidget,
     QListWidgetItem,
     QPushButton,
-    QTextEdit,
+    QScrollArea,
     QVBoxLayout,
+    QWidget,
 )
 
 
 class ReminderDialog(QDialog):
-    save_requested = Signal(list, str)
-    save_and_end_day_requested = Signal(list, str)
+    save_requested = Signal(list, dict)
+    save_and_end_day_requested = Signal(list, dict)
     skip_requested = Signal()
     skip_remaining_requested = Signal()
     add_project_requested = Signal()
@@ -29,14 +29,15 @@ class ReminderDialog(QDialog):
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
         self.setWindowTitle("Time Capture")
-        self.setMinimumSize(560, 510)
-        self.resize(610, 555)
+        self.setMinimumSize(560, 500)
+        self.resize(620, 560)
         self.setWindowFlag(Qt.WindowType.WindowContextHelpButtonHint, False)
         self._action_in_progress = False
         self._projects: list[str] = []
-        self._last_projects: list[str] = []
-        self._last_notes = ""
+        self._last_context: dict[str, str] = {}
         self._pending_count = 1
+        self._note_values: dict[str, str] = {}
+        self._note_edits: dict[str, QLineEdit] = {}
 
         root = QVBoxLayout(self)
         root.setContentsMargins(22, 20, 22, 20)
@@ -62,21 +63,27 @@ class ReminderDialog(QDialog):
 
         self.project_list = QListWidget()
         self.project_list.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
-        self.project_list.itemChanged.connect(self._update_save_state)
-        self.project_list.setMinimumHeight(205)
+        self.project_list.itemChanged.connect(self._project_selection_changed)
+        self.project_list.setMinimumHeight(190)
         root.addWidget(self.project_list, stretch=1)
 
-        note_label = QLabel("Notes (optional)")
-        root.addWidget(note_label)
-        self.notes_edit = QTextEdit()
-        self.notes_edit.setPlaceholderText("Briefly describe the work, decision, or deliverable.")
-        self.notes_edit.setMinimumHeight(70)
-        self.notes_edit.setMaximumHeight(90)
-        root.addWidget(self.notes_edit)
+        self.notes_label = QLabel("Notes by project (optional)")
+        root.addWidget(self.notes_label)
+
+        self.notes_scroll = QScrollArea()
+        self.notes_scroll.setWidgetResizable(True)
+        self.notes_scroll.setMinimumHeight(72)
+        self.notes_scroll.setMaximumHeight(170)
+        self.notes_widget = QWidget()
+        self.notes_layout = QVBoxLayout(self.notes_widget)
+        self.notes_layout.setContentsMargins(0, 0, 0, 0)
+        self.notes_layout.setSpacing(6)
+        self.notes_scroll.setWidget(self.notes_widget)
+        root.addWidget(self.notes_scroll)
 
         utility_row = QHBoxLayout()
         self.same_last_button = QPushButton("Same as Last")
-        self.same_last_button.setToolTip("Copy previous projects and notes")
+        self.same_last_button.setToolTip("Copy previous projects and their notes")
         self.same_last_button.clicked.connect(self.select_last_projects)
         add_project = QPushButton("Add Project")
         add_project.clicked.connect(self.add_project_requested.emit)
@@ -108,6 +115,7 @@ class ReminderDialog(QDialog):
         action_row.addWidget(self.save_button)
         root.addLayout(action_row)
 
+        self._rebuild_note_fields()
         self._update_save_state()
 
     def prepare(
@@ -115,14 +123,13 @@ class ReminderDialog(QDialog):
         start_time: datetime,
         end_time: datetime,
         projects: list[str],
-        last_projects: list[str],
-        last_notes: str,
+        last_context: dict[str, str],
         pending_count: int,
     ) -> None:
         self._action_in_progress = False
         self._projects = projects
-        self._last_projects = last_projects
-        self._last_notes = last_notes
+        self._last_context = dict(last_context)
+        self._note_values = {}
         elapsed = max(0, round((end_time - start_time).total_seconds() / 60))
         start_text = start_time.strftime("%I:%M %p").lstrip("0")
         end_text = end_time.strftime("%I:%M %p").lstrip("0")
@@ -131,9 +138,9 @@ class ReminderDialog(QDialog):
             f"{date_text}  -  {start_text} - {end_text}  -  {elapsed} minutes"
         )
         self.search_edit.clear()
-        self.notes_edit.clear()
         self._populate_projects(projects)
-        self.same_last_button.setEnabled(bool(last_projects or last_notes))
+        self._rebuild_note_fields()
+        self.same_last_button.setEnabled(bool(last_context))
         self.update_pending_count(pending_count)
         self._update_save_state()
 
@@ -156,6 +163,13 @@ class ReminderDialog(QDialog):
                 selected.append(item.text())
         return selected
 
+    def notes_by_project(self) -> dict[str, str]:
+        self._sync_note_values()
+        return {
+            project: self._note_values.get(project, "").strip()
+            for project in self.selected_projects()
+        }
+
     def select_project(self, name: str) -> None:
         for index in range(self.project_list.count()):
             item = self.project_list.item(index)
@@ -165,26 +179,49 @@ class ReminderDialog(QDialog):
                 return
 
     def select_last_projects(self) -> None:
-        targets = {item.casefold() for item in self._last_projects}
-        for index in range(self.project_list.count()):
-            item = self.project_list.item(index)
-            item.setCheckState(
-                Qt.CheckState.Checked
-                if item.text().casefold() in targets
-                else Qt.CheckState.Unchecked
-            )
-        self.notes_edit.setPlainText(self._last_notes)
-        self.notes_edit.setFocus()
-        self.notes_edit.moveCursor(QTextCursor.MoveOperation.End)
+        self._sync_note_values()
+        targets = {item.casefold() for item in self._last_context}
+        self.project_list.blockSignals(True)
+        try:
+            for index in range(self.project_list.count()):
+                item = self.project_list.item(index)
+                item.setCheckState(
+                    Qt.CheckState.Checked
+                    if item.text().casefold() in targets
+                    else Qt.CheckState.Unchecked
+                )
+        finally:
+            self.project_list.blockSignals(False)
+
+        last_by_key = {project.casefold(): note for project, note in self._last_context.items()}
+        self._note_values = {
+            project: last_by_key.get(project.casefold(), "")
+            for project in self.selected_projects()
+        }
+        self._rebuild_note_fields()
+        self._update_save_state()
+        if self._note_edits:
+            first = next(iter(self._note_edits.values()))
+            first.setFocus()
+            first.setCursorPosition(len(first.text()))
 
     def refresh_projects(self, projects: list[str], select_name: str | None = None) -> None:
+        self._sync_note_values()
         selected = set(self.selected_projects())
+        if select_name:
+            selected.add(select_name)
         self._projects = projects
         self._populate_projects(projects)
-        for name in selected:
-            self.select_project(name)
-        if select_name:
-            self.select_project(select_name)
+        self.project_list.blockSignals(True)
+        try:
+            for index in range(self.project_list.count()):
+                item = self.project_list.item(index)
+                if any(item.text().casefold() == name.casefold() for name in selected):
+                    item.setCheckState(Qt.CheckState.Checked)
+        finally:
+            self.project_list.blockSignals(False)
+        self._rebuild_note_fields()
+        self._update_save_state()
 
     def _populate_projects(self, projects: list[str]) -> None:
         self.project_list.blockSignals(True)
@@ -202,6 +239,54 @@ class ReminderDialog(QDialog):
             item = self.project_list.item(index)
             item.setHidden(query not in item.text().casefold())
 
+    def _project_selection_changed(self) -> None:
+        self._sync_note_values()
+        self._rebuild_note_fields()
+        self._update_save_state()
+
+    def _sync_note_values(self) -> None:
+        for project, edit in self._note_edits.items():
+            self._note_values[project] = edit.text()
+
+    def _clear_notes_layout(self) -> None:
+        while self.notes_layout.count():
+            item = self.notes_layout.takeAt(0)
+            widget = item.widget()
+            if widget is not None:
+                widget.deleteLater()
+        self._note_edits = {}
+
+    def _rebuild_note_fields(self) -> None:
+        self._clear_notes_layout()
+        selected = self.selected_projects()
+        if not selected:
+            hint = QLabel("Select a project to add an optional note.")
+            hint.setObjectName("Subtitle")
+            self.notes_layout.addWidget(hint)
+            self.notes_layout.addStretch()
+            return
+
+        for project in selected:
+            row = QWidget()
+            row_layout = QHBoxLayout(row)
+            row_layout.setContentsMargins(0, 0, 0, 0)
+            row_layout.setSpacing(8)
+            label = QLabel(project)
+            label.setMinimumWidth(150)
+            edit = QLineEdit()
+            edit.setPlaceholderText("Brief note; leave blank to continue only if applicable")
+            edit.setText(self._note_values.get(project, ""))
+            edit.textChanged.connect(
+                lambda text, project_name=project: self._note_values.__setitem__(
+                    project_name, text
+                )
+            )
+            row_layout.addWidget(label)
+            row_layout.addWidget(edit, stretch=1)
+            self.notes_layout.addWidget(row)
+            self._note_edits[project] = edit
+        self.notes_layout.addStretch()
+
     def _update_save_state(self) -> None:
         has_project = bool(self.selected_projects())
         self.save_button.setEnabled(has_project)
@@ -212,16 +297,14 @@ class ReminderDialog(QDialog):
         if not projects:
             return
         self._action_in_progress = True
-        self.save_requested.emit(projects, self.notes_edit.toPlainText().strip())
+        self.save_requested.emit(projects, self.notes_by_project())
 
     def _save_and_end_day(self) -> None:
         projects = self.selected_projects()
         if not projects:
             return
         self._action_in_progress = True
-        self.save_and_end_day_requested.emit(
-            projects, self.notes_edit.toPlainText().strip()
-        )
+        self.save_and_end_day_requested.emit(projects, self.notes_by_project())
 
     def _skip(self) -> None:
         self._action_in_progress = True

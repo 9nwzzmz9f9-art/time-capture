@@ -24,6 +24,7 @@ class ControlWindow(QMainWindow):
     settings_requested = Signal()
     export_requested = Signal()
     export_week_requested = Signal()
+    summary_requested = Signal()
 
     def __init__(self) -> None:
         super().__init__()
@@ -132,6 +133,8 @@ class ControlWindow(QMainWindow):
         secondary_row = QHBoxLayout()
         add_project = QPushButton("Add Project")
         add_project.clicked.connect(self.add_project_requested.emit)
+        summary = QPushButton("Weekly Summary")
+        summary.clicked.connect(self.summary_requested.emit)
         export_week = QPushButton("Export This Week")
         export_week.clicked.connect(self.export_week_requested.emit)
         export = QPushButton("Export...")
@@ -139,6 +142,7 @@ class ControlWindow(QMainWindow):
         settings = QPushButton("Settings")
         settings.clicked.connect(self.settings_requested.emit)
         secondary_row.addWidget(add_project)
+        secondary_row.addWidget(summary)
         secondary_row.addWidget(export_week)
         secondary_row.addWidget(export)
         secondary_row.addStretch()
