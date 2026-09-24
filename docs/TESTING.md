@@ -8,78 +8,46 @@ Run:
 run_tests.bat
 ```
 
-The v1.4.0 suite contains 29 tests covering:
+The v1.5.0 suite contains **38 tests** covering the existing capture/export workflow plus manual backfill. Manual-entry coverage includes:
 
-- default settings and path resolution;
-- activity batches and case-insensitive projects;
-- v1 -> v2 database migration;
-- pending interval logging and skipping;
-- atomic bulk pending skip;
-- current-workweek daily and total hours;
-- legacy Same as Last database context;
-- per-project note storage and effective latest context;
-- strict blank-note continuation across adjacent intervals;
-- independent continuation for multiple projects;
-- continuation breaks caused by skipped intervals and time gaps;
-- deterministic Date -> Project -> Note consolidation;
-- contiguous range merging and noncontiguous audit ranges;
-- conservative handling of legacy rows without `interval_id`;
-- filtered Excel date ranges and filenames;
-- raw Excel columns and project-hour allocation;
-- Daily Summary and Detailed Summary Excel sheets;
-- preservation of raw blank notes in exports;
-- project workbook add/sync behavior;
-- fixed interval catch-up without drift;
-- pause partial-interval behavior;
-- weekly Monday-Friday range and predictable filename;
-- regeneration of the same weekly file without numbered copies;
-- notification click routing.
+- creating a simple manual entry;
+- multi-project manual entries with independent notes and equal allocation;
+- manual time in current-week daily and weekly totals;
+- manual rows in raw and summary Excel exports;
+- detection of overlaps with logged activity and pending intervals;
+- proof that manual inserts do not shift the fixed timeline;
+- consolidation of manual and automatic time into a single contiguous range;
+- blank-note continuation from an immediately preceding manual entry;
+- v2 -> v3 schema migration with existing data preserved and marked `automatic`.
 
-GitHub Actions also runs the core tests on Windows for supported Python versions.
+The regression suite also covers configuration, project synchronization, pending intervals, bulk skip, fixed-boundary catch-up, pause behavior, strict blank-note continuation, deterministic summaries, filtered exports, weekly automation exports, and notification-click routing.
+
+GitHub Actions runs the core tests on Windows for supported Python versions.
 
 ## Manual Windows smoke tests
 
-### Startup / tray
+### Add Time
 
-- Launch normally and confirm a single tray icon.
-- Attempt a second launch and confirm single-instance behavior.
-- Close the control window and confirm the tray process remains active.
-- Exit from the tray and confirm the process ends.
+- Open **Add Time** from the main window and tray menu.
+- Confirm Date, Start, End, project selection, and per-project notes are available.
+- Add one hour to one project and confirm the main-window week total updates immediately.
+- Add one hour split across two projects and confirm each receives 0.5 hour and its own note.
+- While the capture clock is running, add historical time and confirm the displayed next reminder does not move.
+- Add time that overlaps a logged interval and confirm the overlap warning defaults to Cancel.
+- Add time that overlaps a pending interval and confirm the warning lists the pending range.
+- Choose **Add Anyway** only for a deliberate test and confirm the entry is saved.
+- Backfill time directly before an automatic interval and confirm Weekly Summary consolidates matching project/note work normally.
 
-### Capture workflow
+### Existing capture workflow
 
 - Start a day and verify the next fixed reminder.
 - Answer a reminder late and confirm the next reminder does not drift.
 - Allow multiple intervals to pass and confirm they queue as pending.
-- Save one project and confirm one activity row and one compact note field.
-- Select two projects and confirm each project receives its own note field and the interval allocation is split evenly.
-- Enter different notes for two selected projects and confirm the raw export preserves the correct note on each project row.
-- Leave a note blank after the same project in the immediately preceding interval and confirm the summary inherits the prior effective note.
-- Insert a skipped interval or project switch, then leave the original project's next note blank and confirm the summary shows `(No note)` rather than searching backward.
-- Use Same as Last and confirm projects plus per-project effective notes are restored.
-- Review Later and confirm the interval remains pending.
-- Pause and Resume and confirm paused time is excluded.
-- Use Save & End Day and confirm the displayed interval is saved before the session ends.
-- Create multiple pending intervals and verify Skip Remaining / Skip & End Day behavior.
-- Click a Windows reminder notification and confirm the logging popup is foregrounded.
+- Verify per-project notes, Same as Last, Review Later, Pause/Resume, Save & End Day, Skip Remaining, and notification-click behavior.
 
-### Summary views
+### Exports and summaries
 
-- Open Weekly Summary and compare project/note totals against raw rows.
-- Confirm directly contiguous matching entries show one merged time range.
-- Confirm the same project/note later in the day contributes to the same total but keeps a separate range.
-- Test Copy Current View on both tabs.
-
-### Exports
-
-- Confirm `TimeCaptureLog.xlsx` contains full raw history only.
-- Test at least one preset filtered export and one custom range; confirm all three sheets are present.
-- Run Export This Week and verify the Monday-Friday filename and all three sheets.
-- Regenerate the week and confirm the same file is replaced.
-- Point the export folder at a OneDrive-synced folder and confirm local creation/sync.
-
-### Reliability
-
-- Leave an exported workbook open and trigger another export; confirm SQLite data remains safe.
-- Leave `ProjectList.xlsx` open and try Add Project; confirm a safe error is displayed.
-- Run `diagnose_startup.bat` and confirm startup/log output is readable.
+- Confirm `TimeCaptureLog.xlsx` retains the six-column raw format.
+- Confirm manual entries appear in the raw ledger.
+- Confirm filtered and weekly exports contain Time Capture Log, Daily Summary, and Detailed Summary sheets.
+- Compare Weekly Summary totals/ranges against manual + automatic raw rows.

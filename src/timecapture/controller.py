@@ -20,6 +20,7 @@ from timecapture.consolidation import ActivityConsolidator
 from timecapture.database import DatabaseManager
 from timecapture.exporter import ExcelExporter
 from timecapture.interruption import InterruptionGuard
+from timecapture.manual_entry import ManualEntryManager, TimeOverlap
 from timecapture.models import ActivityInput
 from timecapture.notification_behavior import should_open_reminder_on_notification_click
 from timecapture.paths import AppPaths
@@ -30,6 +31,7 @@ from timecapture.timeline import FixedIntervalTimeline, TimeInterval
 from timecapture.ui.add_project_dialog import AddProjectDialog
 from timecapture.ui.control_window import ControlWindow
 from timecapture.ui.export_dialog import ExportDialog
+from timecapture.ui.manual_entry_dialog import ManualEntryDialog
 from timecapture.ui.reminder_dialog import ReminderDialog
 from timecapture.ui.settings_dialog import SettingsDialog
 from timecapture.ui.summary_dialog import SummaryDialog
@@ -63,6 +65,7 @@ class TimeCaptureController(QObject):
         self._reminder_dialog: ReminderDialog | None = None
         self._add_project_dialog: AddProjectDialog | None = None
         self._settings_dialog: SettingsDialog | None = None
+        self._manual_entry_dialog: ManualEntryDialog | None = None
 
         self.database = DatabaseManager(config.database_path)
         self.projects = ProjectManager(config.project_list_path, self.database)
@@ -70,6 +73,7 @@ class TimeCaptureController(QObject):
         self.project_names = self.projects.sync_to_database()
         self.exporter = ExcelExporter(self.database, config.export_path)
         self.consolidator = ActivityConsolidator(self.database)
+        self.manual_entries = ManualEntryManager(self.database)
         self.interruption_guard = InterruptionGuard()
 
         self.scheduler = ReminderScheduler(self)
@@ -91,6 +95,7 @@ class TimeCaptureController(QObject):
         self.control_window.resume_requested.connect(self.resume)
         self.control_window.review_requested.connect(self.review_pending)
         self.control_window.add_project_requested.connect(self.show_add_project)
+        self.control_window.manual_time_requested.connect(self.show_manual_entry)
         self.control_window.settings_requested.connect(self.show_settings)
         self.control_window.export_requested.connect(self.show_export_dialog)
         self.control_window.export_week_requested.connect(self.export_this_week)
@@ -146,6 +151,8 @@ class TimeCaptureController(QObject):
 
         add_project = QAction("Add Project", self)
         add_project.triggered.connect(self.show_add_project)
+        add_time = QAction("Add Time", self)
+        add_time.triggered.connect(self.show_manual_entry)
         export_week = QAction("Export This Week", self)
         export_week.triggered.connect(self.export_this_week)
         export = QAction("Export…", self)
@@ -160,6 +167,7 @@ class TimeCaptureController(QObject):
         )
         settings = QAction("Settings", self)
         settings.triggered.connect(self.show_settings)
+        menu.addAction(add_time)
         menu.addAction(add_project)
         menu.addAction(export_week)
         menu.addAction(export)
@@ -607,12 +615,90 @@ class TimeCaptureController(QObject):
             self._reminder_dialog.refresh_projects(
                 self.project_names, select_name=saved_name
             )
+        if self._manual_entry_dialog is not None and self._manual_entry_dialog.isVisible():
+            self._manual_entry_dialog.refresh_projects(
+                self.project_names, select_name=saved_name
+            )
         self._add_project_dialog.accept()
         self._notify("Project added", saved_name)
         self.logger.info("Project added: %s", saved_name)
 
     def _clear_add_project_dialog(self) -> None:
         self._add_project_dialog = None
+
+    def show_manual_entry(self) -> None:
+        if self._manual_entry_dialog is not None and self._manual_entry_dialog.isVisible():
+            self._manual_entry_dialog.raise_()
+            self._manual_entry_dialog.activateWindow()
+            return
+
+        dialog = ManualEntryDialog(self.project_names, self.control_window)
+        dialog.setWindowIcon(self.icon)
+        dialog.add_project_requested.connect(
+            lambda: self.show_add_project(parent=dialog)
+        )
+        self._manual_entry_dialog = dialog
+        try:
+            if dialog.exec() != QDialog.DialogCode.Accepted:
+                return
+            start_time, end_time = dialog.selected_datetimes()
+            projects = dialog.selected_projects()
+            notes = dialog.notes_by_project()
+            overlaps = self.manual_entries.find_overlaps(start_time, end_time)
+            if overlaps and not self._confirm_manual_overlap(overlaps):
+                return
+
+            ids = self.manual_entries.create_entry(
+                start_time, end_time, projects, notes
+            )
+            self.logger.info(
+                "Added manual time %s to %s for %s; activity_ids=%s",
+                start_time,
+                end_time,
+                ", ".join(projects),
+                ids,
+            )
+            export_ok = True
+            if bool(self.config.get("auto_export", True)):
+                export_ok = self.export_now(silent=True)
+            self._update_ui()
+            hours = (end_time - start_time).total_seconds() / 3600.0
+            message = f"Added {hours:.2f} hr across {len(projects)} project"
+            if len(projects) != 1:
+                message += "s"
+            if not export_ok:
+                message += ". The database is safe, but the master Excel file may be open."
+            self._notify("Manual time added", message)
+        except Exception as exc:
+            self.logger.exception("Unable to add manual time")
+            QMessageBox.critical(self.control_window, "Add Time Failed", str(exc))
+        finally:
+            self._manual_entry_dialog = None
+
+    def _confirm_manual_overlap(self, overlaps: list[TimeOverlap]) -> bool:
+        lines: list[str] = []
+        for overlap in overlaps[:8]:
+            label = "Logged time" if overlap.kind == "logged" else "Pending interval"
+            start = overlap.start_time.strftime("%I:%M %p").lstrip("0")
+            end = overlap.end_time.strftime("%I:%M %p").lstrip("0")
+            lines.append(f"{label}: {start}–{end}")
+        if len(overlaps) > 8:
+            lines.append(f"...and {len(overlaps) - 8} more overlap(s)")
+
+        message = QMessageBox(self._manual_entry_dialog or self.control_window)
+        message.setWindowIcon(self.icon)
+        message.setIcon(QMessageBox.Icon.Warning)
+        message.setWindowTitle("Overlapping Time")
+        message.setText("This manual entry overlaps existing Time Capture data.")
+        message.setInformativeText(
+            "\n".join(lines)
+            + "\n\nAdding it anyway may double-count time. Continue only if that is intentional."
+        )
+        add_button = message.addButton("Add Anyway", QMessageBox.ButtonRole.AcceptRole)
+        message.addButton(QMessageBox.StandardButton.Cancel)
+        message.setDefaultButton(QMessageBox.StandardButton.Cancel)
+        message.exec()
+        return message.clickedButton() == add_button
 
     def export_this_week(self) -> None:
         today = datetime.now().astimezone().date()

@@ -2,6 +2,16 @@
 
 All notable Time Capture changes are summarized here.
 
+## v1.5.0 - Manual time entry / backfill
+
+- Added **Add Time** to the main window and tray menu for repairing missed work periods.
+- Manual entries use the same `activities` ledger and support multiple projects with separate notes.
+- Added internal `activities.source` traceability (`automatic` / `manual`) with a backward-compatible schema migration to version 3.
+- Manual time is included in daily/weekly totals, deterministic consolidation, raw exports, and summary exports.
+- Added explicit overlap warnings for existing logged activity and pending capture intervals; saving overlapping time requires **Add Anyway**.
+- Manual entry never changes the fixed interval timeline or reminder schedule.
+- Manual and automatic activity consolidate together when project/note and chronology match.
+
 ## v1.4.0 - Per-project notes and deterministic summaries
 
 - Added one note field per selected project while preserving equal time allocation.

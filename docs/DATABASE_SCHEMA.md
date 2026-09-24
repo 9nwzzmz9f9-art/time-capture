@@ -1,6 +1,6 @@
 # Database Schema
 
-The current SQLite schema version is **2**, stored in `PRAGMA user_version`.
+The current SQLite schema version is **3**, stored in `PRAGMA user_version`.
 
 ## `activities`
 
@@ -13,7 +13,10 @@ The current SQLite schema version is **2**, stored in `PRAGMA user_version`.
 | `project` | TEXT | Project name captured at time of entry |
 | `notes` | TEXT | Optional raw activity description for this project row; blank remains blank in storage |
 | `created_at` | TEXT | Timestamp shared by rows created in one save batch |
-| `interval_id` | INTEGER / nullable | Reference to the originating capture interval |
+| `interval_id` | INTEGER / nullable | Reference to the originating automatic capture interval; manual/legacy rows can be null |
+| `source` | TEXT | Internal origin marker: `automatic` or `manual` |
+
+A manual backfill is represented by normal activity rows with `source = 'manual'` and `interval_id = NULL`. This keeps manual time in the same ledger without creating or shifting fixed scheduled capture intervals.
 
 ## `capture_intervals`
 
@@ -26,7 +29,7 @@ The current SQLite schema version is **2**, stored in `PRAGMA user_version`.
 | `created_at` | TEXT | Creation timestamp |
 | `resolved_at` | TEXT / nullable | Time the pending interval was logged or skipped |
 
-`start_time` + `end_time` is unique so the same completed interval is not queued twice.
+`start_time` + `end_time` is unique so the same completed automatic interval is not queued twice.
 
 ## `projects`
 
@@ -45,10 +48,13 @@ A simple key/value table is reserved for database-scoped metadata. Operational a
 
 ## Migration behavior
 
-Opening an older v1 database automatically adds `activities.interval_id`, creates `capture_intervals`, adds indexes, and sets schema version 2 without deleting existing activities or projects.
+- v1 -> v2 added `activities.interval_id`, `capture_intervals`, and supporting indexes.
+- v2 -> v3 adds `activities.source TEXT NOT NULL DEFAULT 'automatic'`.
 
-## v1.4 note semantics
+Opening an older database performs these additions in place without deleting or rewriting existing activity rows. Existing records receive `source = 'automatic'`.
 
-No schema migration is required for v1.4. Multiple projects already create separate `activities` rows, so each row can store its own note without changing the table.
+## Note semantics
 
-Deterministic summaries calculate an **effective note** at read time. A raw blank note inherits only when the same project existed in the immediately preceding contiguous interval. Raw database values are never rewritten by consolidation.
+Multiple projects create separate `activities` rows, so each project stores its own raw note.
+
+Deterministic summaries calculate an **effective note** at read time. A raw blank note inherits only when the same project existed in the immediately preceding contiguous chronological entry. Manual entries participate in that chronology. Raw database values are never rewritten by consolidation.

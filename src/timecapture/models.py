@@ -4,6 +4,9 @@ from dataclasses import dataclass
 from datetime import datetime
 
 
+VALID_ACTIVITY_SOURCES = {"automatic", "manual"}
+
+
 @dataclass(frozen=True)
 class ActivityInput:
     start_time: datetime
@@ -11,6 +14,7 @@ class ActivityInput:
     duration_minutes: float
     project: str
     notes: str = ""
+    source: str = "automatic"
 
 
 @dataclass(frozen=True)
@@ -23,6 +27,7 @@ class ActivityRecord:
     notes: str
     created_at: datetime
     interval_id: int | None = None
+    source: str = "automatic"
 
 
 @dataclass(frozen=True)

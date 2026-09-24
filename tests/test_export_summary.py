@@ -28,7 +28,7 @@ class ExportSummaryTests(unittest.TestCase):
                         start,
                         start + timedelta(minutes=30),
                         30,
-                        "Dover",
+                        "Project Alpha",
                         "Reviewed specifications",
                     )
                 ],
@@ -44,7 +44,7 @@ class ExportSummaryTests(unittest.TestCase):
                         second_start,
                         second_start + timedelta(minutes=30),
                         30,
-                        "Dover",
+                        "Project Alpha",
                         "",
                     )
                 ],
@@ -68,7 +68,7 @@ class ExportSummaryTests(unittest.TestCase):
                 rows = list(daily.iter_rows(min_row=2, values_only=True))
                 self.assertTrue(
                     any(
-                        row[2] == "Dover"
+                        row[2] == "Project Alpha"
                         and row[4] == "Reviewed specifications"
                         and abs(float(row[5]) - 1.0) < 1e-6
                         for row in rows
@@ -77,7 +77,8 @@ class ExportSummaryTests(unittest.TestCase):
 
                 detailed = workbook["Detailed Summary"]
                 values = [row for row in detailed.iter_rows(min_row=2, values_only=True)]
-                self.assertTrue(any("8:00 AM–9:00 AM" in str(row[5]) for row in values))
+                expected_range = f"{start.astimezone().strftime("%I:%M %p").lstrip("0")}–{(start + timedelta(minutes=60)).astimezone().strftime("%I:%M %p").lstrip("0")}"
+                self.assertTrue(any(expected_range in str(row[5]) for row in values))
             finally:
                 workbook.close()
 

@@ -1,6 +1,6 @@
 # Time Capture
 
-**Current version: v1.4.0**
+**Current version: v1.5.0**
 
 Time Capture is a lightweight Windows desktop application for capturing work activity in fixed intervals without reconstructing the day later. It runs primarily from the Windows system tray and stores activity locally in SQLite.
 
@@ -13,6 +13,7 @@ The design goal is intentionally narrow: answer **"What have you been working on
 - Durable pending interval queue stored in SQLite.
 - Multi-project selection with equal time allocation.
 - Per-project notes when an interval is split across multiple projects.
+- Manual **Add Time** backfill for missed work without changing the fixed reminder schedule.
 - **Same as Last** copies the previous project selection and the effective note for each project.
 - **Save & End Day** logs the displayed interval and stops the workday.
 - **Skip Remaining** clears a backlog of pending intervals in one action.
@@ -72,6 +73,10 @@ Save & End Day
 
 If the app was accidentally left running and many intervals accumulated, use **Skip Remaining...** and optionally **Skip & End Day**.
 
+## Manual backfill
+
+Use **Add Time** from the main window or tray menu to backfill work that occurred while the app was paused or not running. Manual entries use the same activity ledger, support multiple projects with separate notes, and are included in weekly totals, summaries, and exports. The app warns before saving time that overlaps logged activity or a pending capture interval. Manual entry never starts, stops, pauses, resumes, or shifts the fixed capture timeline.
+
 ## Deterministic weekly summaries
 
 Time Capture resolves blank notes only when the same project was present in the immediately preceding contiguous interval. It then groups the effective data by Date -> Project -> Note, totals the allocated minutes, and merges directly contiguous time ranges for audit. The raw activity rows are never rewritten.
@@ -129,7 +134,7 @@ set PYTHONPATH=%CD%\src
 .venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
-The v1.4.0 core suite contains 29 tests covering configuration, database behavior and migration, fixed intervals, bulk pending skip, projects, per-project note behavior, deterministic blank-note continuation, consolidation, Excel summaries, weekly totals, and weekly automation exports.
+The v1.5.0 core suite contains 38 tests covering configuration, database behavior and migration, fixed intervals, bulk pending skip, projects, per-project note behavior, deterministic blank-note continuation, consolidation, Excel summaries, weekly totals, and weekly automation exports.
 
 ### Build a portable executable
 
@@ -180,4 +185,4 @@ TimeCapture/
 
 ## Status
 
-The capture workflow is currently stable in day-to-day use. v1.4 adds deterministic consolidation so routine weekly grouping no longer requires an LLM. Future work should remain focused on low-friction capture, reliability, and optional downstream automation.
+The capture workflow is currently stable in day-to-day use. v1.5 adds manual backfill while preserving the fixed capture clock and the deterministic summary workflow. Future work should remain focused on low-friction capture, reliability, and optional downstream automation.

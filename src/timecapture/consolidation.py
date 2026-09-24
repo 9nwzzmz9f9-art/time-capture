@@ -23,6 +23,7 @@ class ResolvedActivity:
     raw_note: str
     effective_note: str
     interval_id: int | None
+    source: str = "automatic"
 
 
 @dataclass(frozen=True)
@@ -93,6 +94,7 @@ class ActivityConsolidator:
                         raw_note=activity.notes,
                         effective_note=effective_note,
                         interval_id=activity.interval_id,
+                        source=activity.source,
                     )
                 )
 

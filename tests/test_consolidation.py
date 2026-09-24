@@ -40,18 +40,18 @@ class ConsolidationTests(unittest.TestCase):
 
     def test_blank_note_inherits_only_from_immediately_preceding_interval(self) -> None:
         start = datetime(2026, 9, 21, 8, 0, tzinfo=self.tz)
-        self._logged_interval(start, [("Dover", "Reviewed specifications")])
-        self._logged_interval(start + timedelta(minutes=30), [("Dover", "")])
-        self._logged_interval(start + timedelta(minutes=60), [("Dover", "")])
+        self._logged_interval(start, [("Project Alpha", "Reviewed specifications")])
+        self._logged_interval(start + timedelta(minutes=30), [("Project Alpha", "")])
+        self._logged_interval(start + timedelta(minutes=60), [("Project Alpha", "")])
         self._logged_interval(
-            start + timedelta(minutes=90), [("Unifirst", "Design review")]
+            start + timedelta(minutes=90), [("Project Beta", "Design review")]
         )
-        self._logged_interval(start + timedelta(minutes=120), [("Dover", "")])
+        self._logged_interval(start + timedelta(minutes=120), [("Project Alpha", "")])
 
         resolved = self.engine.resolved_activities(start.date(), start.date())
-        dover = [item for item in resolved if item.project == "Dover"]
+        project_alpha = [item for item in resolved if item.project == "Project Alpha"]
         self.assertEqual(
-            [item.effective_note for item in dover],
+            [item.effective_note for item in project_alpha],
             [
                 "Reviewed specifications",
                 "Reviewed specifications",
@@ -64,10 +64,10 @@ class ConsolidationTests(unittest.TestCase):
         reviewed = next(
             item
             for item in entries
-            if item.project == "Dover" and item.note == "Reviewed specifications"
+            if item.project == "Project Alpha" and item.note == "Reviewed specifications"
         )
         no_note = next(
-            item for item in entries if item.project == "Dover" and item.note == ""
+            item for item in entries if item.project == "Project Alpha" and item.note == ""
         )
         self.assertAlmostEqual(reviewed.hours, 1.5)
         self.assertEqual(len(reviewed.ranges), 1)
@@ -79,47 +79,47 @@ class ConsolidationTests(unittest.TestCase):
         start = datetime(2026, 9, 21, 9, 0, tzinfo=self.tz)
         self._logged_interval(
             start,
-            [("Dover", "Specification review"), ("Unifirst", "Design review")],
+            [("Project Alpha", "Specification review"), ("Project Beta", "Design review")],
         )
         self._logged_interval(
             start + timedelta(minutes=30),
-            [("Dover", ""), ("Unifirst", "")],
+            [("Project Alpha", ""), ("Project Beta", "")],
         )
 
         resolved = self.engine.resolved_activities(start.date(), start.date())
         second = [item for item in resolved if item.start_time == start + timedelta(minutes=30)]
         context = {item.project: item.effective_note for item in second}
-        self.assertEqual(context["Dover"], "Specification review")
-        self.assertEqual(context["Unifirst"], "Design review")
+        self.assertEqual(context["Project Alpha"], "Specification review")
+        self.assertEqual(context["Project Beta"], "Design review")
 
     def test_skipped_interval_breaks_continuation(self) -> None:
         start = datetime(2026, 9, 21, 10, 0, tzinfo=self.tz)
-        self._logged_interval(start, [("Dover", "Specification review")])
+        self._logged_interval(start, [("Project Alpha", "Specification review")])
         skipped_id = self.database.create_capture_interval(
             start + timedelta(minutes=30), start + timedelta(minutes=60)
         )
         self.database.skip_capture_interval(skipped_id)
-        self._logged_interval(start + timedelta(minutes=60), [("Dover", "")])
+        self._logged_interval(start + timedelta(minutes=60), [("Project Alpha", "")])
 
         resolved = self.engine.resolved_activities(start.date(), start.date())
         self.assertEqual(resolved[-1].effective_note, "")
 
     def test_repeated_note_later_in_day_keeps_separate_time_ranges(self) -> None:
         start = datetime(2026, 9, 21, 8, 0, tzinfo=self.tz)
-        self._logged_interval(start, [("Dover", "Reviewed specifications")])
-        self._logged_interval(start + timedelta(minutes=30), [("Dover", "")])
+        self._logged_interval(start, [("Project Alpha", "Reviewed specifications")])
+        self._logged_interval(start + timedelta(minutes=30), [("Project Alpha", "")])
         self._logged_interval(
-            start + timedelta(minutes=60), [("Unifirst", "Design review")]
+            start + timedelta(minutes=60), [("Project Beta", "Design review")]
         )
         self._logged_interval(
-            start + timedelta(minutes=90), [("Dover", "Reviewed specifications")]
+            start + timedelta(minutes=90), [("Project Alpha", "Reviewed specifications")]
         )
 
         entries = self.engine.consolidate(start.date(), start.date())
         reviewed = next(
             item
             for item in entries
-            if item.project == "Dover" and item.note == "Reviewed specifications"
+            if item.project == "Project Alpha" and item.note == "Reviewed specifications"
         )
         self.assertAlmostEqual(reviewed.hours, 1.5)
         self.assertEqual(len(reviewed.ranges), 2)
@@ -136,19 +136,19 @@ class ConsolidationTests(unittest.TestCase):
         start = datetime(2026, 9, 21, 13, 0, tzinfo=self.tz)
         self.database.create_activities(
             [
-                ActivityInput(start, start + timedelta(minutes=30), 30, "Dover", "Review"),
+                ActivityInput(start, start + timedelta(minutes=30), 30, "Project Alpha", "Review"),
                 ActivityInput(
                     start + timedelta(minutes=30),
                     start + timedelta(minutes=60),
                     30,
-                    "Dover",
+                    "Project Alpha",
                     "",
                 ),
                 ActivityInput(
                     start + timedelta(minutes=90),
                     start + timedelta(minutes=120),
                     30,
-                    "Dover",
+                    "Project Alpha",
                     "",
                 ),
             ]
@@ -162,26 +162,27 @@ class ConsolidationTests(unittest.TestCase):
         start = datetime(2026, 9, 21, 15, 0, tzinfo=self.tz)
         self._logged_interval(
             start,
-            [("Dover", "Specifications"), ("Unifirst", "Design review")],
+            [("Project Alpha", "Specifications"), ("Project Beta", "Design review")],
         )
         self._logged_interval(
-            start + timedelta(minutes=30), [("Dover", ""), ("Unifirst", "")]
+            start + timedelta(minutes=30), [("Project Alpha", ""), ("Project Beta", "")]
         )
         self.assertEqual(
             self.engine.latest_context(),
-            {"Dover": "Specifications", "Unifirst": "Design review"},
+            {"Project Alpha": "Specifications", "Project Beta": "Design review"},
         )
 
     def test_daily_and_detailed_text_include_totals_and_ranges(self) -> None:
         start = datetime(2026, 9, 21, 8, 0, tzinfo=self.tz)
-        self._logged_interval(start, [("Dover", "Reviewed specifications")])
-        self._logged_interval(start + timedelta(minutes=30), [("Dover", "")])
+        self._logged_interval(start, [("Project Alpha", "Reviewed specifications")])
+        self._logged_interval(start + timedelta(minutes=30), [("Project Alpha", "")])
         entries = self.engine.consolidate(start.date(), start.date())
         daily = self.engine.format_daily_summary(entries)
         detailed = self.engine.format_detailed_summary(entries)
-        self.assertIn("Dover — 1.00 hr", daily)
+        self.assertIn("Project Alpha — 1.00 hr", daily)
         self.assertIn("Reviewed specifications — 1.00 hr", daily)
-        self.assertIn("8:00 AM–9:00 AM", detailed)
+        expected_range = f"{start.astimezone().strftime("%I:%M %p").lstrip("0")}–{(start + timedelta(minutes=60)).astimezone().strftime("%I:%M %p").lstrip("0")}"
+        self.assertIn(expected_range, detailed)
 
 
 if __name__ == "__main__":

@@ -6,10 +6,15 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Iterator, Sequence
 
-from timecapture.models import ActivityInput, ActivityRecord, CaptureIntervalRecord
+from timecapture.models import (
+    ActivityInput,
+    ActivityRecord,
+    CaptureIntervalRecord,
+    VALID_ACTIVITY_SOURCES,
+)
 
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 VALID_INTERVAL_STATUSES = {"pending", "logged", "skipped"}
 
 
@@ -47,7 +52,8 @@ class DatabaseManager:
                     project TEXT NOT NULL,
                     notes TEXT NOT NULL DEFAULT '',
                     created_at TEXT NOT NULL,
-                    interval_id INTEGER REFERENCES capture_intervals(id)
+                    interval_id INTEGER REFERENCES capture_intervals(id),
+                    source TEXT NOT NULL DEFAULT 'automatic'
                 );
 
                 CREATE TABLE IF NOT EXISTS projects (
@@ -81,6 +87,10 @@ class DatabaseManager:
             }
             if "interval_id" not in columns:
                 connection.execute("ALTER TABLE activities ADD COLUMN interval_id INTEGER")
+            if "source" not in columns:
+                connection.execute(
+                    "ALTER TABLE activities ADD COLUMN source TEXT NOT NULL DEFAULT 'automatic'"
+                )
 
             connection.executescript(
                 """
@@ -266,12 +276,14 @@ class DatabaseManager:
         created_at = datetime.now().astimezone().isoformat(timespec="microseconds")
         ids: list[int] = []
         for activity in activities:
+            if activity.source not in VALID_ACTIVITY_SOURCES:
+                raise ValueError(f"Unknown activity source: {activity.source}")
             cursor = connection.execute(
                 """
                 INSERT INTO activities(
                     start_time, end_time, duration_minutes,
-                    project, notes, created_at, interval_id
-                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                    project, notes, created_at, interval_id, source
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     activity.start_time.astimezone().isoformat(timespec="seconds"),
@@ -281,6 +293,7 @@ class DatabaseManager:
                     activity.notes.strip(),
                     created_at,
                     interval_id,
+                    activity.source,
                 ),
             )
             ids.append(int(cursor.lastrowid))
@@ -316,6 +329,11 @@ class DatabaseManager:
                     int(row["interval_id"])
                     if row["interval_id"] is not None
                     else None
+                ),
+                source=(
+                    str(row["source"])
+                    if "source" in row.keys() and row["source"]
+                    else "automatic"
                 ),
             )
             for row in rows

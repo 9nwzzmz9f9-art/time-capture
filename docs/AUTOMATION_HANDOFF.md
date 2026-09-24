@@ -44,6 +44,8 @@ The raw factual ledger. Columns remain:
 
 A time interval can be split across multiple projects. `Hours` is the authoritative allocation and should be preserved exactly.
 
+Manual backfill entries appear in this same raw ledger and in both summary sheets. The internal `automatic` / `manual` source marker is intentionally not added to the six-column export format, so downstream workflows do not need to branch on entry origin.
+
 ### `Daily Summary`
 
 Deterministic Date -> Project -> Note totals. It includes project-level and note-level hours after applying the strict continuation rule.

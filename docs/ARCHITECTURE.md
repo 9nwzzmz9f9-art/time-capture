@@ -7,6 +7,7 @@ PySide6 UI
   |-- Control Window
   |-- Reminder Dialog (per-project notes)
   |-- Weekly Summary Dialog
+  |-- Manual Add Time Dialog
   |-- Add Project Dialog
   |-- Settings Dialog
   |-- Export Dialog
@@ -20,6 +21,7 @@ Application Controller
   |-- Project Manager
   |-- Database Manager
   |-- Activity Consolidator
+  |-- Manual Entry Manager
   |-- Excel Exporter
   |-- Config Manager
   |-- Logging / Crash Handling
@@ -34,6 +36,7 @@ Application Controller
 - **Project Manager**: keeps `ProjectList.xlsx` authoritative for selectable project names and mirrors active projects into SQLite.
 - **Database Manager**: owns schema initialization/migration and transactional activity / interval writes using `sqlite3`.
 - **Activity Consolidator**: resolves strict blank-note continuation without rewriting raw data, groups Date -> Project -> Note, totals allocated minutes, and merges directly contiguous audit ranges.
+- **Manual Entry Manager**: validates manual date/time/project input, detects overlaps with logged/pending time, and writes backfill rows to the same activity ledger without interacting with the timeline.
 - **Excel Exporter**: generates the full-history raw workbook plus filtered/weekly workbooks containing raw, Daily Summary, and Detailed Summary sheets.
 - **Config Manager**: manages `Config/settings.json` and resolves portable or absolute runtime paths.
 
@@ -49,7 +52,8 @@ Application Controller
 8. Project names are copied to historical activity rows so later project-list changes do not rewrite history.
 9. Only explicit timeline actions such as Start Day, Pause, Resume, End Day, or Exit change the active capture timeline.
 10. The Friday automation export is deferred while pending intervals remain to avoid triggering downstream automation with an incomplete week.
-11. Runtime data is local and portable; cloud sync is optional and occurs only through user-selected folders such as OneDrive.
+11. Manual backfill is stored in the same activity ledger with `source = manual` and a null `interval_id`; it never creates or shifts scheduled capture intervals.
+12. Runtime data is local and portable; cloud sync is optional and occurs only through user-selected folders such as OneDrive.
 
 ## State model
 
