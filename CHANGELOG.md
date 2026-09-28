@@ -2,6 +2,17 @@
 
 All notable Time Capture changes are summarized here.
 
+## v1.5.1 - Same-day note reuse and simplified Excel export
+
+- Replaced per-project plain note inputs with editable/searchable dropdowns.
+- Each project shows only unique nonblank notes already entered for that project on the selected date.
+- Manual/backfilled entries participate in the same same-day note history.
+- Free typing and blank notes remain supported; the strict blank-note continuation rule is unchanged.
+- Simplified weekly and filtered workbooks to two sheets: **Consolidated Summary** and **Raw Data**.
+- Consolidated Summary is organized Day -> Project -> Note with merged contiguous ranges, note totals, project subtotals, daily totals, and an overall period total.
+- Raw Data now includes the internal `Source` field (`automatic` / `manual`) for auditing.
+- No database migration is required.
+
 ## v1.5.0 - Manual time entry / backfill
 
 - Added **Add Time** to the main window and tray menu for repairing missed work periods.

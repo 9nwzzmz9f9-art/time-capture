@@ -5,6 +5,7 @@ from datetime import datetime
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QComboBox,
     QDialog,
     QHBoxLayout,
     QLabel,
@@ -37,7 +38,8 @@ class ReminderDialog(QDialog):
         self._last_context: dict[str, str] = {}
         self._pending_count = 1
         self._note_values: dict[str, str] = {}
-        self._note_edits: dict[str, QLineEdit] = {}
+        self._note_edits: dict[str, QComboBox] = {}
+        self._note_history: dict[str, list[str]] = {}
 
         root = QVBoxLayout(self)
         root.setContentsMargins(22, 20, 22, 20)
@@ -125,11 +127,13 @@ class ReminderDialog(QDialog):
         projects: list[str],
         last_context: dict[str, str],
         pending_count: int,
+        note_history: dict[str, list[str]] | None = None,
     ) -> None:
         self._action_in_progress = False
         self._projects = projects
         self._last_context = dict(last_context)
         self._note_values = {}
+        self._note_history = dict(note_history or {})
         elapsed = max(0, round((end_time - start_time).total_seconds() / 60))
         start_text = start_time.strftime("%I:%M %p").lstrip("0")
         end_text = end_time.strftime("%I:%M %p").lstrip("0")
@@ -202,8 +206,12 @@ class ReminderDialog(QDialog):
         self._update_save_state()
         if self._note_edits:
             first = next(iter(self._note_edits.values()))
-            first.setFocus()
-            first.setCursorPosition(len(first.text()))
+            line_edit = first.lineEdit()
+            if line_edit is not None:
+                line_edit.setFocus()
+                line_edit.setCursorPosition(len(first.currentText()))
+            else:
+                first.setFocus()
 
     def refresh_projects(self, projects: list[str], select_name: str | None = None) -> None:
         self._sync_note_values()
@@ -246,7 +254,7 @@ class ReminderDialog(QDialog):
 
     def _sync_note_values(self) -> None:
         for project, edit in self._note_edits.items():
-            self._note_values[project] = edit.text()
+            self._note_values[project] = edit.currentText()
 
     def _clear_notes_layout(self) -> None:
         while self.notes_layout.count():
@@ -273,10 +281,23 @@ class ReminderDialog(QDialog):
             row_layout.setSpacing(8)
             label = QLabel(project)
             label.setMinimumWidth(150)
-            edit = QLineEdit()
-            edit.setPlaceholderText("Brief note; leave blank to continue only if applicable")
-            edit.setText(self._note_values.get(project, ""))
-            edit.textChanged.connect(
+            edit = QComboBox()
+            edit.setEditable(True)
+            edit.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
+            edit.setMaxVisibleItems(12)
+            options = self._history_for_project(project)
+            edit.addItems(options)
+            line_edit = edit.lineEdit()
+            if line_edit is not None:
+                line_edit.setPlaceholderText(
+                    "Select a prior note or type a new one; blank can continue if applicable"
+                )
+            completer = edit.completer()
+            if completer is not None:
+                completer.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
+                completer.setFilterMode(Qt.MatchFlag.MatchContains)
+            edit.setCurrentText(self._note_values.get(project, ""))
+            edit.currentTextChanged.connect(
                 lambda text, project_name=project: self._note_values.__setitem__(
                     project_name, text
                 )
@@ -286,6 +307,13 @@ class ReminderDialog(QDialog):
             self.notes_layout.addWidget(row)
             self._note_edits[project] = edit
         self.notes_layout.addStretch()
+
+    def _history_for_project(self, project: str) -> list[str]:
+        key = project.casefold()
+        for stored_project, notes in self._note_history.items():
+            if stored_project.casefold() == key:
+                return list(notes)
+        return []
 
     def _update_save_state(self) -> None:
         has_project = bool(self.selected_projects())

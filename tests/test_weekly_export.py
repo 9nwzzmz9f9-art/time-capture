@@ -56,7 +56,8 @@ class WeeklyExportTests(unittest.TestCase):
 
             workbook = load_workbook(path, data_only=True)
             try:
-                sheet = workbook.active
+                self.assertEqual(workbook.sheetnames, ["Consolidated Summary", "Raw Data"])
+                sheet = workbook["Raw Data"]
                 projects = [sheet.cell(row=row, column=4).value for row in range(2, sheet.max_row + 1)]
                 self.assertEqual(projects, ["Monday", "Friday"])
             finally:
@@ -87,7 +88,7 @@ class WeeklyExportTests(unittest.TestCase):
             )
             workbook = load_workbook(second_path, data_only=True)
             try:
-                self.assertEqual(workbook.active.max_row, 3)
+                self.assertEqual(workbook["Raw Data"].max_row, 3)
             finally:
                 workbook.close()
 

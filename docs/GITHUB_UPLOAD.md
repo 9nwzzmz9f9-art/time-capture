@@ -25,7 +25,7 @@ Open Command Prompt or PowerShell in the folder containing this README and run:
 git init
 git add .
 git status
-git commit -m "Initial import of Time Capture v1.5.0"
+git commit -m "Initial import of Time Capture v1.5.1"
 git branch -M main
 git remote add origin https://github.com/YOUR-USER/YOUR-REPO.git
 git push -u origin main
@@ -36,8 +36,8 @@ Review the `git status` output before the commit. Runtime files such as `Project
 Optionally tag the current version:
 
 ```bat
-git tag -a v1.5.0 -m "Time Capture v1.5.0"
-git push origin v1.5.0
+git tag -a v1.5.1 -m "Time Capture v1.5.1"
+git push origin v1.5.1
 ```
 
 ## Option B - GitHub web upload
@@ -48,7 +48,7 @@ If Git is not installed or company restrictions make command-line authentication
 2. Do not initialize it with a README, `.gitignore`, or license.
 3. On the empty repository page, choose the option to upload existing files.
 4. Drag the **contents** of this repository folder into the upload area, preserving folders.
-5. Use a commit message such as `Initial import of Time Capture v1.5.0`.
+5. Use a commit message such as `Initial import of Time Capture v1.5.1`.
 6. Commit to `main`.
 
 The command-line approach is better for ongoing development because future updates become simple commits and pushes rather than repeated browser uploads.

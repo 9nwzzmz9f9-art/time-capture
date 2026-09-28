@@ -2,18 +2,18 @@
 
 ## Objective
 
-Time Capture records low-friction activity intervals throughout the workday. Beginning with v1.4, the application performs deterministic consolidation itself, so an LLM is no longer required simply to group repeated entries.
+Time Capture records low-friction activity intervals and performs deterministic consolidation itself. An LLM is no longer required simply to group repeated project/note entries.
 
-A downstream workflow can now be as simple as:
+A downstream workflow can be as simple as:
 
 ```text
 Time Capture
     -> weekly Excel file
     -> OneDrive synced folder
-    -> copy/use deterministic summary directly
+    -> use Consolidated Summary directly
 ```
 
-Optional Power Automate / Copilot processing can still be added later for wording, formatting, or destination-specific automation.
+Optional Power Automate / Copilot processing can still be added later for destination-specific formatting or wording.
 
 ## Weekly file
 
@@ -23,50 +23,38 @@ Optional Power Automate / Copilot processing can still be added later for wordin
 TimeCapture_Week_YYYY-MM-DD_to_YYYY-MM-DD.xlsx
 ```
 
-Regenerating the same week replaces that file rather than creating numbered copies.
-
-If the Friday auto-export setting is enabled, Friday `Save & End Day` generates the weekly file after older pending intervals have been resolved.
+Regenerating the same week replaces that file. If Friday auto-export is enabled, Friday `Save & End Day` creates it after older pending intervals are resolved.
 
 ## Workbook sheets
 
-### `Time Capture Log`
+### `Consolidated Summary`
 
-The raw factual ledger. Columns remain:
+The primary human-readable sheet, organized by:
+
+```text
+Day -> Project -> Effective Note
+```
+
+For each day it shows the day total, project groups, exact-note consolidation, merged contiguous time ranges, non-contiguous ranges on the same note row, note hours, and project subtotals. An overall period total is shown at the top.
+
+Blank-note continuation is resolved deterministically before grouping: a blank inherits only when the same project was present in the immediately preceding contiguous interval. No backward search is performed.
+
+### `Raw Data`
+
+The factual audit ledger:
 
 | Column | Meaning |
 |---|---|
 | `Date` | Date the activity occurred |
-| `Start` | Interval start time |
-| `End` | Interval end time |
+| `Start` | Activity start time |
+| `End` | Activity end time |
 | `Project` | Selected project |
 | `Hours` | Decimal hours allocated to this project row |
-| `Notes` | Raw user-entered note; intentionally blank notes remain blank |
+| `Notes` | Raw user-entered note; intentional blanks remain blank |
+| `Source` | `automatic` or `manual` |
 
-A time interval can be split across multiple projects. `Hours` is the authoritative allocation and should be preserved exactly.
-
-Manual backfill entries appear in this same raw ledger and in both summary sheets. The internal `automatic` / `manual` source marker is intentionally not added to the six-column export format, so downstream workflows do not need to branch on entry origin.
-
-### `Daily Summary`
-
-Deterministic Date -> Project -> Note totals. It includes project-level and note-level hours after applying the strict continuation rule.
-
-### `Detailed Summary`
-
-The same deterministic note-level totals plus the underlying merged time ranges for audit/reference.
-
-## Blank-note continuation rule
-
-A blank note inherits the previous effective note only when the same project was present in the immediately preceding contiguous interval.
-
-The chain is broken by a skipped/pending interval, a project switch, a time gap/pause, or a new calendar day. Time Capture never searches backward through older work to find a note.
+A time interval can be split across projects. `Hours` is the authoritative allocation and should be preserved exactly.
 
 ## Optional AI use
 
-If AI is used downstream, treat the `Daily Summary` and `Detailed Summary` sheets as already-authoritative grouping. AI should be limited to tasks such as:
-
-- shortening or polishing wording;
-- mapping summary text into a corporate timesheet format;
-- creating a weekly accomplishments narrative;
-- flagging unclear `(No note)` entries for review.
-
-AI should not change the recorded hours or reassign activity between projects unless the user explicitly reviews and approves that change.
+If AI is used downstream, treat `Consolidated Summary` as the authoritative grouping and `Raw Data` as the audit source. AI should not alter recorded hours or reassign activity between projects without explicit user review.

@@ -397,6 +397,7 @@ class TimeCaptureController(QObject):
             self.project_names,
             last_context,
             self.database.pending_interval_count(),
+            self.database.note_history_by_project(interval.start_time.date()),
         )
         self._reminder_dialog.show()
         self._reminder_dialog.raise_()
@@ -632,7 +633,11 @@ class TimeCaptureController(QObject):
             self._manual_entry_dialog.activateWindow()
             return
 
-        dialog = ManualEntryDialog(self.project_names, self.control_window)
+        dialog = ManualEntryDialog(
+            self.project_names,
+            note_history_provider=self.database.note_history_by_project,
+            parent=self.control_window,
+        )
         dialog.setWindowIcon(self.icon)
         dialog.add_project_requested.connect(
             lambda: self.show_add_project(parent=dialog)

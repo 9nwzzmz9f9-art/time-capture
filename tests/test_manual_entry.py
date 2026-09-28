@@ -90,9 +90,9 @@ class ManualEntryTests(unittest.TestCase):
         try:
             self.assertEqual(
                 workbook.sheetnames,
-                ["Time Capture Log", "Daily Summary", "Detailed Summary"],
+                ["Consolidated Summary", "Raw Data"],
             )
-            raw_rows = list(workbook["Time Capture Log"].iter_rows(values_only=True))
+            raw_rows = list(workbook["Raw Data"].iter_rows(values_only=True))
             self.assertTrue(
                 any(
                     row[3] == "Project A"
@@ -101,15 +101,25 @@ class ManualEntryTests(unittest.TestCase):
                     for row in raw_rows[1:]
                 )
             )
-            detailed_rows = list(
-                workbook["Detailed Summary"].iter_rows(values_only=True)
+            self.assertTrue(
+                any(
+                    row[3] == "Project A"
+                    and abs(float(row[4]) - 1.0) < 0.0001
+                    and row[5] == "Backfilled review"
+                    and row[6] == "manual"
+                    for row in raw_rows[1:]
+                )
+            )
+            summary_rows = list(
+                workbook["Consolidated Summary"].iter_rows(values_only=True)
             )
             self.assertTrue(
                 any(
-                    row[2] == "Project A"
-                    and row[3] == "Backfilled review"
-                    and abs(float(row[4]) - 1.0) < 0.0001
-                    for row in detailed_rows[1:]
+                    row[0] == "Project A"
+                    and row[1] == "Backfilled review"
+                    and abs(float(row[3]) - 1.0) < 0.0001
+                    for row in summary_rows
+                    if row[3] is not None
                 )
             )
         finally:

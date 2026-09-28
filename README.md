@@ -1,6 +1,6 @@
 # Time Capture
 
-**Current version: v1.5.0**
+**Current version: v1.5.1**
 
 Time Capture is a lightweight Windows desktop application for capturing work activity in fixed intervals without reconstructing the day later. It runs primarily from the Windows system tray and stores activity locally in SQLite.
 
@@ -13,6 +13,7 @@ The design goal is intentionally narrow: answer **"What have you been working on
 - Durable pending interval queue stored in SQLite.
 - Multi-project selection with equal time allocation.
 - Per-project notes when an interval is split across multiple projects.
+- Editable per-project note dropdowns showing unique notes already used for that project on the same date.
 - Manual **Add Time** backfill for missed work without changing the fixed reminder schedule.
 - **Same as Last** copies the previous project selection and the effective note for each project.
 - **Save & End Day** logs the displayed interval and stops the workday.
@@ -22,7 +23,7 @@ The design goal is intentionally narrow: answer **"What have you been working on
 - Full-history Excel master export.
 - Filtered exports by common date ranges or custom range.
 - Deterministic Date -> Project -> Note consolidation with daily and detailed/audit views.
-- Predictable **Export This Week** workbook with raw, daily-summary, and detailed-summary sheets.
+- Predictable **Export This Week** workbook with a human-readable **Consolidated Summary** plus auditable **Raw Data**.
 - Optional automatic Friday weekly export after the final pending interval is resolved.
 - Project list maintained through `ProjectList.xlsx` and the in-app Add Project command.
 - Full-screen presentation reminder deferral.
@@ -134,7 +135,7 @@ set PYTHONPATH=%CD%\src
 .venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
-The v1.5.0 core suite contains 38 tests covering configuration, database behavior and migration, fixed intervals, bulk pending skip, projects, per-project note behavior, deterministic blank-note continuation, consolidation, Excel summaries, weekly totals, and weekly automation exports.
+The v1.5.1 suite defines 44 tests covering configuration, database behavior and migration, fixed intervals, bulk pending skip, project-specific same-day note history, editable note dropdown behavior, deterministic blank-note continuation, consolidation, the simplified Excel export, weekly totals, and weekly automation exports. The two Qt UI tests are skipped automatically only in environments where PySide6 is unavailable.
 
 ### Build a portable executable
 
@@ -185,4 +186,4 @@ TimeCapture/
 
 ## Status
 
-The capture workflow is currently stable in day-to-day use. v1.5 adds manual backfill while preserving the fixed capture clock and the deterministic summary workflow. Future work should remain focused on low-friction capture, reliability, and optional downstream automation.
+The capture workflow is currently stable in day-to-day use. v1.5.1 adds same-day reusable note choices and simplifies weekly/filtered Excel output to a consolidated summary plus raw audit data. Future work should remain focused on low-friction capture, reliability, and optional downstream automation.

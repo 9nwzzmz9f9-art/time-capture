@@ -10,7 +10,7 @@ Use Add Time for missed pause/resume periods and verify that overlap warnings, p
 
 ### Validate deterministic summaries
 
-Continue comparing Daily Summary / Detailed Summary output against the prior LLM-assisted weekly workflow. Adjust only rules that repeatedly produce incorrect or inconvenient grouping.
+Continue validating the Consolidated Summary against real timesheet entry. Adjust deterministic grouping only when repeated real-world use exposes a clear issue.
 
 ## Later
 

@@ -1,10 +1,12 @@
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
+from typing import Callable
 
 from PySide6.QtCore import QDate, QTime, Qt, Signal
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QComboBox,
     QDateEdit,
     QDialog,
     QFormLayout,
@@ -24,7 +26,12 @@ from PySide6.QtWidgets import (
 class ManualEntryDialog(QDialog):
     add_project_requested = Signal()
 
-    def __init__(self, projects: list[str], parent=None) -> None:
+    def __init__(
+        self,
+        projects: list[str],
+        note_history_provider: Callable[[date], dict[str, list[str]]] | None = None,
+        parent=None,
+    ) -> None:
         super().__init__(parent)
         self.setWindowTitle("Add Time")
         self.setMinimumSize(560, 540)
@@ -32,7 +39,9 @@ class ManualEntryDialog(QDialog):
         self.setWindowFlag(Qt.WindowType.WindowContextHelpButtonHint, False)
         self._projects = list(projects)
         self._note_values: dict[str, str] = {}
-        self._note_edits: dict[str, QLineEdit] = {}
+        self._note_edits: dict[str, QComboBox] = {}
+        self._note_history_provider = note_history_provider
+        self._note_history: dict[str, list[str]] = {}
 
         root = QVBoxLayout(self)
         root.setContentsMargins(22, 20, 22, 20)
@@ -64,6 +73,7 @@ class ManualEntryDialog(QDialog):
         self.date_edit.setCalendarPopup(True)
         self.date_edit.setDisplayFormat("M/d/yyyy")
         self.date_edit.setDate(QDate(end_default.year, end_default.month, end_default.day))
+        self.date_edit.dateChanged.connect(self._date_changed)
         form.addRow("Date", self.date_edit)
 
         self.start_edit = QTimeEdit()
@@ -128,6 +138,7 @@ class ManualEntryDialog(QDialog):
         root.addLayout(buttons)
 
         self._populate_projects(self._projects)
+        self._refresh_note_history()
         self._rebuild_note_fields()
 
     def selected_projects(self) -> list[str]:
@@ -207,9 +218,20 @@ class ManualEntryDialog(QDialog):
         self._sync_note_values()
         self._rebuild_note_fields()
 
+    def _date_changed(self, _selected_date=None) -> None:
+        self._sync_note_values()
+        self._refresh_note_history()
+        self._rebuild_note_fields()
+
+    def _refresh_note_history(self) -> None:
+        if self._note_history_provider is None:
+            self._note_history = {}
+            return
+        self._note_history = self._note_history_provider(self.date_edit.date().toPython())
+
     def _sync_note_values(self) -> None:
         for project, edit in self._note_edits.items():
-            self._note_values[project] = edit.text()
+            self._note_values[project] = edit.currentText()
 
     def _clear_notes_layout(self) -> None:
         while self.notes_layout.count():
@@ -236,10 +258,20 @@ class ManualEntryDialog(QDialog):
             row_layout.setSpacing(8)
             label = QLabel(project)
             label.setMinimumWidth(150)
-            edit = QLineEdit()
-            edit.setPlaceholderText("Brief note")
-            edit.setText(self._note_values.get(project, ""))
-            edit.textChanged.connect(
+            edit = QComboBox()
+            edit.setEditable(True)
+            edit.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
+            edit.setMaxVisibleItems(12)
+            edit.addItems(self._history_for_project(project))
+            line_edit = edit.lineEdit()
+            if line_edit is not None:
+                line_edit.setPlaceholderText("Select a prior note or type a new one")
+            completer = edit.completer()
+            if completer is not None:
+                completer.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
+                completer.setFilterMode(Qt.MatchFlag.MatchContains)
+            edit.setCurrentText(self._note_values.get(project, ""))
+            edit.currentTextChanged.connect(
                 lambda text, project_name=project: self._note_values.__setitem__(
                     project_name, text
                 )
@@ -249,3 +281,10 @@ class ManualEntryDialog(QDialog):
             self.notes_layout.addWidget(row)
             self._note_edits[project] = edit
         self.notes_layout.addStretch()
+
+    def _history_for_project(self, project: str) -> list[str]:
+        key = project.casefold()
+        for stored_project, notes in self._note_history.items():
+            if stored_project.casefold() == key:
+                return list(notes)
+        return []

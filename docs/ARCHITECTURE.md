@@ -37,7 +37,7 @@ Application Controller
 - **Database Manager**: owns schema initialization/migration and transactional activity / interval writes using `sqlite3`.
 - **Activity Consolidator**: resolves strict blank-note continuation without rewriting raw data, groups Date -> Project -> Note, totals allocated minutes, and merges directly contiguous audit ranges.
 - **Manual Entry Manager**: validates manual date/time/project input, detects overlaps with logged/pending time, and writes backfill rows to the same activity ledger without interacting with the timeline.
-- **Excel Exporter**: generates the full-history raw workbook plus filtered/weekly workbooks containing raw, Daily Summary, and Detailed Summary sheets.
+- **Excel Exporter**: generates a full-history Raw Data workbook plus filtered/weekly workbooks containing Consolidated Summary and Raw Data sheets.
 - **Config Manager**: manages `Config/settings.json` and resolves portable or absolute runtime paths.
 
 ## Key design decisions

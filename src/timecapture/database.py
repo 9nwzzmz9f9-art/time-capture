@@ -339,6 +339,35 @@ class DatabaseManager:
             for row in rows
         ]
 
+    def note_history_by_project(self, activity_date: date) -> dict[str, list[str]]:
+        """Return unique nonblank notes used by each project on one date.
+
+        Notes are returned most-recently-used first. Manual and automatic
+        activity rows participate equally because both are legitimate captured
+        work for the selected date.
+        """
+        with self.connection() as connection:
+            rows = connection.execute(
+                """
+                SELECT project, notes, MAX(id) AS last_id
+                FROM activities
+                WHERE substr(start_time, 1, 10) = ?
+                  AND TRIM(notes) <> ''
+                GROUP BY project COLLATE NOCASE, notes
+                ORDER BY project COLLATE NOCASE, last_id DESC
+                """,
+                (activity_date.isoformat(),),
+            ).fetchall()
+
+        history: dict[str, list[str]] = {}
+        canonical_names: dict[str, str] = {}
+        for row in rows:
+            project = str(row["project"])
+            key = project.casefold()
+            canonical = canonical_names.setdefault(key, project)
+            history.setdefault(canonical, []).append(str(row["notes"]))
+        return history
+
     def last_activity_context(self) -> tuple[list[str], str]:
         """Return the project selection and notes from the most recent save."""
         with self.connection() as connection:

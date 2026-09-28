@@ -8,7 +8,7 @@ Run:
 run_tests.bat
 ```
 
-The v1.5.0 suite contains **38 tests** covering the existing capture/export workflow plus manual backfill. Manual-entry coverage includes:
+The v1.5.1 suite defines **44 tests** covering the existing capture/export workflow, manual backfill, same-day note history, editable note dropdowns, and the simplified consolidated export. The two Qt UI tests skip automatically only when PySide6 is unavailable. Manual-entry coverage includes:
 
 - creating a simple manual entry;
 - multi-project manual entries with independent notes and equal allocation;
@@ -47,7 +47,10 @@ GitHub Actions runs the core tests on Windows for supported Python versions.
 
 ### Exports and summaries
 
-- Confirm `TimeCaptureLog.xlsx` retains the six-column raw format.
-- Confirm manual entries appear in the raw ledger.
-- Confirm filtered and weekly exports contain Time Capture Log, Daily Summary, and Detailed Summary sheets.
-- Compare Weekly Summary totals/ranges against manual + automatic raw rows.
+- Confirm the note input for each selected project is editable and offers only that project's unique same-day notes.
+- Confirm a newly typed note and a blank note can still be saved.
+- Confirm `TimeCaptureLog.xlsx` contains the Raw Data sheet with Date, Start, End, Project, Hours, Notes, and Source.
+- Confirm manual entries appear in Raw Data with `Source = manual`.
+- Confirm filtered and weekly exports contain only Consolidated Summary and Raw Data.
+- Confirm Consolidated Summary shows daily totals, project subtotals, consolidated note rows, and merged/non-contiguous time ranges correctly.
+- Compare consolidated totals/ranges against manual + automatic raw rows.

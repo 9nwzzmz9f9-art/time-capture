@@ -14,10 +14,12 @@ from timecapture.database import DatabaseManager
 
 HEADER_FILL = PatternFill("solid", fgColor="2F5D8C")
 ALTERNATE_FILL = PatternFill("solid", fgColor="EAF0F6")
+DAY_FILL = PatternFill("solid", fgColor="D9E6F2")
+SUBTOTAL_FILL = PatternFill("solid", fgColor="EEF3F8")
 
 
 class ExcelExporter:
-    """Export raw activity data and optional deterministic summaries."""
+    """Export raw activity data and deterministic consolidated summaries."""
 
     def __init__(self, database: DatabaseManager, export_path: Path) -> None:
         self.database = database
@@ -33,16 +35,24 @@ class ExcelExporter:
     ) -> Path:
         if start_date is not None and end_date is not None and start_date > end_date:
             raise ValueError("Export start date cannot be after the end date.")
+
         activities = self.database.list_activities(start_date, end_date)
         output_path = destination or self.export_path
         output_path.parent.mkdir(parents=True, exist_ok=True)
 
         workbook = Workbook()
-        raw_sheet = workbook.active
-        raw_sheet.title = "Time Capture Log"
-        headers = ["Date", "Start", "End", "Project", "Hours", "Notes"]
-        raw_sheet.append(headers)
+        if include_summary:
+            summary_sheet = workbook.active
+            summary_sheet.title = "Consolidated Summary"
+            entries = self.consolidator.consolidate(start_date, end_date)
+            self._write_consolidated_summary(summary_sheet, entries)
+            raw_sheet = workbook.create_sheet("Raw Data")
+        else:
+            raw_sheet = workbook.active
+            raw_sheet.title = "Raw Data"
 
+        headers = ["Date", "Start", "End", "Project", "Hours", "Notes", "Source"]
+        raw_sheet.append(headers)
         for activity in activities:
             raw_sheet.append(
                 [
@@ -52,15 +62,10 @@ class ExcelExporter:
                     activity.project,
                     round(activity.duration_minutes / 60.0, 4),
                     activity.notes,
+                    activity.source,
                 ]
             )
-
         self._format_raw_sheet(raw_sheet)
-
-        if include_summary:
-            entries = self.consolidator.consolidate(start_date, end_date)
-            self._write_daily_summary(workbook, entries)
-            self._write_detailed_summary(workbook, entries)
 
         with NamedTemporaryFile(
             suffix=".xlsx", delete=False, dir=output_path.parent
@@ -85,10 +90,18 @@ class ExcelExporter:
     def _format_raw_sheet(cls, sheet) -> None:
         cls._style_header(sheet)
         last_row = max(1, sheet.max_row)
-        sheet.auto_filter.ref = f"A1:F{last_row}"
+        sheet.auto_filter.ref = f"A1:G{last_row}"
         sheet.freeze_panes = "A2"
 
-        widths = {"A": 13, "B": 11, "C": 11, "D": 34, "E": 11, "F": 60}
+        widths = {
+            "A": 13,
+            "B": 11,
+            "C": 11,
+            "D": 34,
+            "E": 11,
+            "F": 60,
+            "G": 13,
+        }
         for column, width in widths.items():
             sheet.column_dimensions[column].width = width
 
@@ -108,100 +121,114 @@ class ExcelExporter:
             row[0].alignment = Alignment(wrap_text=True, vertical="top")
 
     @classmethod
-    def _write_daily_summary(
-        cls, workbook: Workbook, entries: list[ConsolidatedEntry]
+    def _write_consolidated_summary(
+        cls, sheet, entries: list[ConsolidatedEntry]
     ) -> None:
-        sheet = workbook.create_sheet("Daily Summary")
-        sheet.append(["Date", "Day", "Project", "Project Hours", "Note", "Note Hours"])
-        cls._style_header(sheet)
-        sheet.freeze_panes = "A2"
+        """Write the human-readable Day -> Project -> Note summary."""
+        sheet.sheet_view.showGridLines = False
+        sheet.freeze_panes = "A5"
+        sheet.column_dimensions["A"].width = 34
+        sheet.column_dimensions["B"].width = 58
+        sheet.column_dimensions["C"].width = 44
+        sheet.column_dimensions["D"].width = 12
 
-        by_date_project: dict[tuple[date, str], list[ConsolidatedEntry]] = defaultdict(list)
+        sheet.merge_cells("A1:D1")
+        title = sheet["A1"]
+        title.value = "Consolidated Summary"
+        title.font = Font(bold=True, size=16)
+        title.alignment = Alignment(vertical="center")
+        sheet.row_dimensions[1].height = 24
+
+        total_hours = sum(entry.duration_minutes for entry in entries) / 60.0
+        sheet["A2"] = "Total Hours"
+        sheet["A2"].font = Font(bold=True)
+        sheet["D2"] = round(total_hours, 4)
+        sheet["D2"].font = Font(bold=True)
+        sheet["D2"].number_format = "0.00"
+
+        if not entries:
+            sheet["A4"] = "No logged activity for this period."
+            return
+
+        by_date: dict[date, list[ConsolidatedEntry]] = defaultdict(list)
         for entry in entries:
-            by_date_project[(entry.activity_date, entry.project)].append(entry)
+            by_date[entry.activity_date].append(entry)
 
-        for activity_date, project in sorted(
-            by_date_project,
-            key=lambda key: (key[0], key[1].casefold()),
-        ):
-            project_entries = sorted(
-                by_date_project[(activity_date, project)],
-                key=lambda item: item.note.casefold(),
+        row = 4
+        for activity_date in sorted(by_date):
+            day_entries = by_date[activity_date]
+            day_hours = sum(item.duration_minutes for item in day_entries) / 60.0
+
+            sheet.merge_cells(start_row=row, start_column=1, end_row=row, end_column=4)
+            day_cell = sheet.cell(row, 1)
+            day_cell.value = (
+                f"{activity_date.strftime('%A, %b %d').replace(' 0', ' ')}"
+                f" — {day_hours:.2f} hr"
             )
-            project_hours = sum(item.duration_minutes for item in project_entries) / 60.0
-            for entry in project_entries:
-                sheet.append(
-                    [
-                        activity_date,
-                        activity_date.strftime("%A"),
-                        project,
-                        round(project_hours, 4),
-                        entry.note if entry.note else "(No note)",
-                        round(entry.hours, 4),
-                    ]
+            day_cell.font = Font(bold=True, size=12)
+            day_cell.fill = DAY_FILL
+            day_cell.alignment = Alignment(vertical="center")
+            for column in range(1, 5):
+                sheet.cell(row, column).fill = DAY_FILL
+            row += 1
+
+            headers = ["Project", "Note", "Time Ranges", "Hours"]
+            for column, value in enumerate(headers, start=1):
+                cell = sheet.cell(row, column, value)
+                cell.font = Font(bold=True, color="FFFFFF")
+                cell.fill = HEADER_FILL
+                cell.alignment = Alignment(horizontal="center", vertical="center")
+            row += 1
+
+            by_project: dict[str, list[ConsolidatedEntry]] = defaultdict(list)
+            for entry in day_entries:
+                by_project[entry.project].append(entry)
+
+            for project in sorted(by_project, key=str.casefold):
+                project_entries = sorted(
+                    by_project[project],
+                    key=lambda item: (
+                        item.ranges[0].start_time if item.ranges else None,
+                        item.note.casefold(),
+                    ),
                 )
+                project_start_row = row
+                for index, entry in enumerate(project_entries):
+                    ranges = ", ".join(
+                        f"{item.start_time.strftime('%I:%M %p').lstrip('0')}–"
+                        f"{item.end_time.strftime('%I:%M %p').lstrip('0')}"
+                        for item in entry.ranges
+                    )
+                    sheet.cell(row, 1, project if index == 0 else "")
+                    sheet.cell(row, 2, entry.note if entry.note else "(No note)")
+                    sheet.cell(row, 3, ranges)
+                    sheet.cell(row, 4, round(entry.hours, 4))
+                    sheet.cell(row, 4).number_format = "0.00"
+                    for column in (1, 2, 3):
+                        sheet.cell(row, column).alignment = Alignment(
+                            wrap_text=True, vertical="top"
+                        )
+                    row += 1
 
-        for cell in sheet["A"][1:]:
-            cell.number_format = "mm/dd/yyyy"
-        for column in ("D", "F"):
-            for cell in sheet[column][1:]:
-                cell.number_format = "0.00"
-        sheet.column_dimensions["A"].width = 13
-        sheet.column_dimensions["B"].width = 12
-        sheet.column_dimensions["C"].width = 34
-        sheet.column_dimensions["D"].width = 15
-        sheet.column_dimensions["E"].width = 60
-        sheet.column_dimensions["F"].width = 13
-        sheet.auto_filter.ref = f"A1:F{max(1, sheet.max_row)}"
-        for row_number in range(2, sheet.max_row + 1):
-            if row_number % 2 == 0:
-                for cell in sheet[row_number]:
-                    cell.fill = ALTERNATE_FILL
-            sheet.cell(row_number, 5).alignment = Alignment(wrap_text=True, vertical="top")
+                project_hours = (
+                    sum(item.duration_minutes for item in project_entries) / 60.0
+                )
+                subtotal = sheet.cell(row, 1, f"{project} Total")
+                subtotal.font = Font(bold=True)
+                sheet.cell(row, 4, round(project_hours, 4))
+                sheet.cell(row, 4).font = Font(bold=True)
+                sheet.cell(row, 4).number_format = "0.00"
+                for column in range(1, 5):
+                    sheet.cell(row, column).fill = SUBTOTAL_FILL
+                row += 1
 
-    @classmethod
-    def _write_detailed_summary(
-        cls, workbook: Workbook, entries: list[ConsolidatedEntry]
-    ) -> None:
-        sheet = workbook.create_sheet("Detailed Summary")
-        sheet.append(["Date", "Day", "Project", "Note", "Hours", "Time Ranges"])
-        cls._style_header(sheet)
-        sheet.freeze_panes = "A2"
+                # Light banding within each project group without obscuring subtotals.
+                for data_row in range(project_start_row, row - 1):
+                    if (data_row - project_start_row) % 2 == 1:
+                        for column in range(1, 5):
+                            sheet.cell(data_row, column).fill = ALTERNATE_FILL
 
-        for entry in entries:
-            ranges = "\n".join(
-                f"{item.start_time.strftime('%I:%M %p').lstrip('0')}–"
-                f"{item.end_time.strftime('%I:%M %p').lstrip('0')}"
-                for item in entry.ranges
-            )
-            sheet.append(
-                [
-                    entry.activity_date,
-                    entry.activity_date.strftime("%A"),
-                    entry.project,
-                    entry.note if entry.note else "(No note)",
-                    round(entry.hours, 4),
-                    ranges,
-                ]
-            )
-
-        for cell in sheet["A"][1:]:
-            cell.number_format = "mm/dd/yyyy"
-        for cell in sheet["E"][1:]:
-            cell.number_format = "0.00"
-        sheet.column_dimensions["A"].width = 13
-        sheet.column_dimensions["B"].width = 12
-        sheet.column_dimensions["C"].width = 34
-        sheet.column_dimensions["D"].width = 60
-        sheet.column_dimensions["E"].width = 11
-        sheet.column_dimensions["F"].width = 34
-        sheet.auto_filter.ref = f"A1:F{max(1, sheet.max_row)}"
-        for row_number in range(2, sheet.max_row + 1):
-            if row_number % 2 == 0:
-                for cell in sheet[row_number]:
-                    cell.fill = ALTERNATE_FILL
-            sheet.cell(row_number, 4).alignment = Alignment(wrap_text=True, vertical="top")
-            sheet.cell(row_number, 6).alignment = Alignment(wrap_text=True, vertical="top")
+            row += 1
 
     @staticmethod
     def workweek_range(reference_date: date | None = None) -> tuple[date, date]:
@@ -221,7 +248,7 @@ class ExcelExporter:
         return self.export_path.parent / filename
 
     def export_workweek(self, reference_date: date | None = None) -> Path:
-        """Export Monday through Friday with raw and consolidated summary sheets."""
+        """Export Monday through Friday with consolidated summary and raw data."""
         start_date, end_date = self.workweek_range(reference_date)
         destination = self.weekly_export_path(start_date, end_date)
         return self.export(start_date, end_date, destination, include_summary=True)
