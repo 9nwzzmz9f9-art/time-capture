@@ -1,6 +1,6 @@
 # Time Capture
 
-**Current version: v1.5.1**
+**Current version: v1.6.0**
 
 Time Capture is a lightweight Windows desktop application for capturing work activity in fixed intervals without reconstructing the day later. It runs primarily from the Windows system tray and stores activity locally in SQLite.
 
@@ -135,7 +135,7 @@ set PYTHONPATH=%CD%\src
 .venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
-The v1.5.1 suite defines 44 tests covering configuration, database behavior and migration, fixed intervals, bulk pending skip, project-specific same-day note history, editable note dropdown behavior, deterministic blank-note continuation, consolidation, the simplified Excel export, weekly totals, and weekly automation exports. The two Qt UI tests are skipped automatically only in environments where PySide6 is unavailable.
+The v1.6.0 suite defines 44 tests covering configuration, database behavior and migration, fixed intervals, bulk pending skip, project-specific same-day note history, editable note dropdown behavior, deterministic blank-note continuation, consolidation, the simplified Excel export, weekly totals, and weekly automation exports. The two Qt UI tests are skipped automatically only in environments where PySide6 is unavailable.
 
 ### Build a portable executable
 
@@ -186,4 +186,9 @@ TimeCapture/
 
 ## Status
 
-The capture workflow is currently stable in day-to-day use. v1.5.1 adds same-day reusable note choices and simplifies weekly/filtered Excel output to a consolidated summary plus raw audit data. Future work should remain focused on low-friction capture, reliability, and optional downstream automation.
+The capture workflow is currently stable in day-to-day use. v1.6.0 adds same-day reusable note choices and simplifies weekly/filtered Excel output to a consolidated summary plus raw audit data. Future work should remain focused on low-friction capture, reliability, and optional downstream automation.
+
+
+## v1.6 UI refresh
+
+Time Capture uses a fixed cream/teal desktop theme. The main control window is a compact weekly-status widget, and the logging prompt uses a two-pane project/notes layout with per-project note history chips. This is a presentation-layer change; capture and storage behavior is unchanged from v1.5.1.

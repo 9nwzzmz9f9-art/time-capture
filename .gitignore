@@ -1,0 +1,48 @@
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.pyd
+*.egg-info/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Build output
+build/
+dist/
+
+# Time Capture runtime data - may contain client/project information
+Database/*
+!Database/.gitkeep
+Exports/*
+!Exports/.gitkeep
+Logs/*
+!Logs/.gitkeep
+Backups/
+Config/settings.json
+ProjectList.xlsx
+
+# SQLite sidecar files
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+
+# Generated Excel exports
+TimeCaptureLog.xlsx
+TimeCapture_*.xlsx
+
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Temporary files
+*.tmp
+*.bak
+~$*

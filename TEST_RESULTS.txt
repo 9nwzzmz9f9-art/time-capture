@@ -1,4 +1,10 @@
-----------------------------------------------------------------------
-Ran 44 tests in 0.188s
+Time Capture v1.6.0 verification
 
-OK (skipped=2)
+Container verification:
+- Python compileall: PASS
+- unittest discovery: PASS
+- 47 tests discovered
+- 42 tests passed here
+- 5 PySide6 UI tests skipped because PySide6 is not installed in this build environment
+
+The Windows updater reruns the complete suite in the existing Time Capture virtual environment, where PySide6 is installed. It also performs a direct UI construction smoke check for ControlWindow and ReminderDialog.

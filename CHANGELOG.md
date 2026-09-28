@@ -1,5 +1,17 @@
 # Changelog
 
+## v1.6.0 — UI Refresh
+
+- Redesigned the main window as a compact cream/teal vertical widget.
+- Added a fixed Segoe UI visual theme with accessible contrast and consistent 44px+ controls.
+- Reworked the logging prompt into a two-pane project/notes layout.
+- Added selected-project highlighting and real checkbox controls.
+- Added clickable same-day note chips beneath each project-specific note combo box.
+- Kept Skip Remaining as a tertiary footer action with the pending count.
+- Consolidated export actions into one Export menu on the main window.
+- Removed the obsolete theme selector from Settings; the v1.6 appearance is fixed.
+- No database, capture, export-data, consolidation, or scheduler changes.
+
 All notable Time Capture changes are summarized here.
 
 ## v1.5.1 - Same-day note reuse and simplified Excel export
