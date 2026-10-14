@@ -8,7 +8,7 @@ Run:
 run_tests.bat
 ```
 
-The v1.5.1 suite defines **44 tests** covering the existing capture/export workflow, manual backfill, same-day note history, editable note dropdowns, and the simplified consolidated export. The two Qt UI tests skip automatically only when PySide6 is unavailable. Manual-entry coverage includes:
+The v1.6.1 suite defines **48 tests** covering the existing capture/export workflow, manual backfill, same-day note history, editable note dropdowns, the simplified consolidated export, the v1.6 UI redesign, and incremental project-selection behavior. Qt UI tests skip automatically only when PySide6 is unavailable. Manual-entry coverage includes:
 
 - creating a simple manual entry;
 - multi-project manual entries with independent notes and equal allocation;

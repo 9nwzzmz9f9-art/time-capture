@@ -5,7 +5,6 @@ from pathlib import Path
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (
     QCheckBox,
-    QComboBox,
     QDialog,
     QFileDialog,
     QFormLayout,
@@ -60,11 +59,6 @@ class SettingsDialog(QDialog):
             bool(settings.get("auto_export_weekly_on_friday", True))
         )
         form.addRow("Weekly export", self.weekly_friday_export)
-
-        self.theme = QComboBox()
-        self.theme.addItems(["System", "Light", "Dark"])
-        self.theme.setCurrentText(str(settings["theme"]).title())
-        form.addRow("Theme", self.theme)
 
         self.database_path = self._path_row(
             form,
@@ -138,7 +132,7 @@ class SettingsDialog(QDialog):
             "start_with_windows": self.start_windows.isChecked(),
             "launch_minimized": self.launch_minimized.isChecked(),
             "auto_export_weekly_on_friday": self.weekly_friday_export.isChecked(),
-            "theme": self.theme.currentText().lower(),
+            "theme": "light",
             "database_location": self.database_path.text().strip(),
             "project_list_location": self.project_path.text().strip(),
             "export_location": self.export_path.text().strip(),

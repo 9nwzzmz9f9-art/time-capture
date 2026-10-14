@@ -1,73 +1,351 @@
 from __future__ import annotations
 
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import QApplication
 
 
-LIGHT_QSS = """
-QWidget { background: #f5f7fa; color: #1d2939; }
-QDialog, QMainWindow { background: #f5f7fa; }
-QLabel#Title { font-size: 24px; font-weight: 650; color: #17324d; }
-QLabel#Subtitle { color: #667085; font-size: 12px; }
-QLabel#StatusBadge { padding: 5px 10px; border-radius: 10px; background: #e8eef5; color: #24496d; font-weight: 600; }
-QLabel#MetricTitle { color: #667085; font-size: 12px; font-weight: 600; }
-QLabel#MetricValue { color: #17324d; font-size: 32px; font-weight: 700; }
-QFrame#Card { background: white; border: 1px solid #dfe5ec; border-radius: 12px; }
-QLineEdit, QTextEdit, QSpinBox, QComboBox, QListWidget {
-    background: white; border: 1px solid #cfd7e3; border-radius: 7px; padding: 7px;
-    selection-background-color: #2f6fa7;
+# Time Capture v1.6 uses a fixed visual theme. The ``theme`` argument is retained
+# for configuration/backward compatibility with existing settings files.
+APP_QSS = r"""
+* {
+    font-family: "Segoe UI";
+    font-size: 10pt;
+    color: #2A2620;
 }
-QLineEdit:focus, QTextEdit:focus, QSpinBox:focus, QComboBox:focus, QListWidget:focus { border: 1px solid #2f6fa7; }
-QPushButton { background: white; border: 1px solid #c8d1dc; border-radius: 7px; padding: 8px 13px; min-height: 18px; }
-QPushButton:hover { background: #edf3f8; }
-QPushButton:pressed { background: #e2ebf3; }
-QPushButton:disabled { color: #98a2b3; background: #f2f4f7; }
-QPushButton#Primary { background: #2f6fa7; color: white; border: none; font-weight: 600; }
-QPushButton#Primary:hover { background: #285f90; }
-QPushButton#Danger { color: #a12626; }
-QCheckBox { spacing: 8px; }
-QMenu { background: white; border: 1px solid #cfd7e3; padding: 6px; }
-QMenu::item { padding: 7px 28px 7px 10px; border-radius: 4px; }
-QMenu::item:selected { background: #e9f0f7; }
+QWidget {
+    background: #F4EFE3;
+    color: #2A2620;
+}
+QDialog, QMainWindow {
+    background: #F4EFE3;
+}
+QLabel {
+    background: transparent;
+}
+QToolTip {
+    background: #FFFDF7;
+    color: #2A2620;
+    border: 1px solid #CFC4A8;
+    padding: 5px 7px;
+}
+
+/* Typography */
+QLabel#Title {
+    font-size: 18pt;
+    font-weight: 600;
+    color: #2A2620;
+}
+QLabel#SectionTitle {
+    font-size: 11pt;
+    font-weight: 600;
+    color: #2A2620;
+}
+QLabel#Subtitle, QLabel#Muted, QLabel#Caption {
+    color: #6B6353;
+}
+QLabel#Caption {
+    font-size: 9pt;
+}
+QLabel#Eyebrow {
+    color: #6B6353;
+    font-size: 8.5pt;
+    font-weight: 600;
+}
+QLabel#CheckInTime {
+    font-size: 36pt;
+    font-weight: 600;
+    color: #2A2620;
+}
+QLabel#WeekTotal {
+    font-size: 16pt;
+    font-weight: 700;
+    color: #0B4C52;
+}
+QLabel#ProjectName {
+    font-weight: 600;
+    color: #2A2620;
+}
+
+/* Cards */
+QFrame#Card, QFrame#CheckInCard, QFrame#WeekCard, QFrame#PaneCard, QFrame#NoteBlock {
+    background: #FFFDF7;
+    border: 1px solid #DDD3BC;
+    border-radius: 14px;
+}
+QFrame#NoteBlock {
+    border-radius: 12px;
+}
+QFrame#PendingRow {
+    background: transparent;
+    border: none;
+}
+
+/* Status pills */
+QLabel#StatusPill {
+    padding: 5px 11px;
+    border-radius: 12px;
+    font-weight: 600;
+}
+QLabel#StatusPill[status="active"] {
+    background: #DDEFE3;
+    color: #14532D;
+}
+QLabel#StatusPill[status="paused"] {
+    background: #F4E5C5;
+    color: #7A4B12;
+}
+QLabel#StatusPill[status="idle"] {
+    background: #F0EADA;
+    color: #6B6353;
+}
+QLabel#QueuePill {
+    padding: 5px 10px;
+    border-radius: 12px;
+    background: #F0EADA;
+    color: #6B6353;
+    font-weight: 600;
+}
+
+/* Inputs */
+QLineEdit, QTextEdit, QSpinBox, QDateEdit, QTimeEdit, QComboBox {
+    background: #FFFDF7;
+    color: #2A2620;
+    border: 1px solid #CFC4A8;
+    border-radius: 8px;
+    padding: 8px 11px;
+    min-height: 26px;
+    selection-background-color: #0B5C63;
+    selection-color: #FFFFFF;
+}
+QLineEdit:focus, QTextEdit:focus, QSpinBox:focus, QDateEdit:focus,
+QTimeEdit:focus, QComboBox:focus {
+    border: 2px solid #0B5C63;
+    padding: 7px 10px;
+}
+QComboBox::drop-down {
+    border: none;
+    width: 28px;
+}
+QComboBox QAbstractItemView {
+    background: #FFFDF7;
+    color: #2A2620;
+    border: 1px solid #CFC4A8;
+    selection-background-color: #DCEBEC;
+    selection-color: #0B4C52;
+    outline: 0;
+}
+
+/* Buttons */
+QPushButton, QToolButton {
+    background: #FFFDF7;
+    color: #2A2620;
+    border: 1px solid #CFC4A8;
+    border-radius: 8px;
+    padding: 7px 13px;
+    min-height: 28px;
+    font-weight: 500;
+}
+QPushButton:hover, QToolButton:hover {
+    background: #F8F3E8;
+    border-color: #BFB18E;
+}
+QPushButton:pressed, QToolButton:pressed {
+    background: #F0EADA;
+}
+QPushButton:focus, QToolButton:focus {
+    border: 2px solid #0B5C63;
+    padding: 6px 12px;
+}
+QPushButton:disabled, QToolButton:disabled {
+    background: #F0EADA;
+    color: #8A806B;
+    border: 1px solid #DDD3BC;
+}
+QPushButton#Primary, QToolButton#Primary {
+    background: #0B5C63;
+    color: #FFFFFF;
+    border: 1px solid #0B5C63;
+    font-weight: 600;
+}
+QPushButton#Primary:hover, QToolButton#Primary:hover {
+    background: #084F55;
+}
+QPushButton#Primary:pressed, QToolButton#Primary:pressed {
+    background: #063F44;
+}
+QPushButton#Primary:disabled, QToolButton#Primary:disabled {
+    background: #F0EADA;
+    color: #8A806B;
+    border: 1px solid #DDD3BC;
+}
+QPushButton#Secondary, QToolButton#Secondary {
+    background: #FFFDF7;
+    color: #2A2620;
+    border: 1px solid #CFC4A8;
+}
+QPushButton#Tertiary {
+    background: transparent;
+    color: #0B4C52;
+    border: none;
+    text-decoration: underline;
+    padding: 7px 5px;
+    min-height: 28px;
+}
+QPushButton#Tertiary:hover {
+    color: #0B5C63;
+    background: transparent;
+}
+QPushButton#TertiaryWarning {
+    background: transparent;
+    color: #8A5429;
+    border: none;
+    text-decoration: underline;
+    padding: 7px 5px;
+    min-height: 28px;
+}
+QPushButton#TertiaryWarning:hover {
+    color: #6F401D;
+    background: transparent;
+}
+QToolButton#IconButton {
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    padding: 4px;
+    font-size: 16pt;
+}
+QToolButton#IconButton:hover {
+    background: #FFFDF7;
+    border-color: #DDD3BC;
+}
+QPushButton#Dashed {
+    background: transparent;
+    color: #0B4C52;
+    border: 1px dashed #B7AA8B;
+    border-radius: 8px;
+}
+QPushButton#Dashed:hover {
+    background: #F8F3E8;
+}
+
+/* Project rows */
+QFrame#ProjectRow {
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 8px;
+}
+QFrame#ProjectRow[selected="true"] {
+    background: #DCEBEC;
+    border: 1px solid #92BFC3;
+}
+QFrame#ProjectRow:hover {
+    background: #F8F3E8;
+}
+QFrame#ProjectRow[selected="true"]:hover {
+    background: #D5E7E8;
+}
+QCheckBox {
+    spacing: 9px;
+    background: transparent;
+}
+QCheckBox::indicator {
+    width: 17px;
+    height: 17px;
+}
+QFrame#ProjectRow[selected="true"] QCheckBox {
+    color: #0B4C52;
+    font-weight: 600;
+}
+
+/* Today chips */
+QPushButton#Chip {
+    background: #DCEBEC;
+    color: #0B4C52;
+    border: 1px solid #92BFC3;
+    border-radius: 13px;
+    padding: 3px 9px;
+    min-height: 20px;
+    font-size: 9pt;
+    font-weight: 500;
+}
+QPushButton#Chip:hover {
+    background: #CEE2E3;
+}
+
+/* Week tiles */
+QFrame#DayTile {
+    background: #F4EFE3;
+    border: 1px solid #DDD3BC;
+    border-radius: 12px;
+}
+QFrame#DayTile[hasHours="true"] {
+    background: #DCEBEC;
+    border-color: #B8D4D6;
+}
+QLabel#DayName {
+    color: #6B6353;
+    font-size: 8.5pt;
+    font-weight: 600;
+}
+QLabel#DayHours {
+    color: #6B6353;
+    font-size: 10pt;
+    font-weight: 600;
+}
+QFrame#DayTile[hasHours="true"] QLabel#DayName,
+QFrame#DayTile[hasHours="true"] QLabel#DayHours {
+    color: #0B4C52;
+}
+
+/* Scroll areas */
+QScrollArea {
+    background: transparent;
+    border: none;
+}
+QScrollArea > QWidget > QWidget {
+    background: transparent;
+}
+QScrollBar:vertical {
+    background: transparent;
+    width: 10px;
+    margin: 2px;
+}
+QScrollBar::handle:vertical {
+    background: #CFC4A8;
+    border-radius: 4px;
+    min-height: 28px;
+}
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
+    height: 0px;
+}
+
+QMenu {
+    background: #FFFDF7;
+    color: #2A2620;
+    border: 1px solid #CFC4A8;
+    padding: 6px;
+}
+QMenu::item {
+    padding: 8px 30px 8px 12px;
+    border-radius: 5px;
+}
+QMenu::item:selected {
+    background: #DCEBEC;
+    color: #0B4C52;
+}
 """
 
-DARK_QSS = """
-QWidget { background: #141a21; color: #e5e7eb; }
-QDialog, QMainWindow { background: #141a21; }
-QLabel#Title { font-size: 24px; font-weight: 650; color: #f4f7fb; }
-QLabel#Subtitle { color: #9aa4b2; font-size: 12px; }
-QLabel#StatusBadge { padding: 5px 10px; border-radius: 10px; background: #243447; color: #c9ddf2; font-weight: 600; }
-QLabel#MetricTitle { color: #9aa4b2; font-size: 12px; font-weight: 600; }
-QLabel#MetricValue { color: #f4f7fb; font-size: 32px; font-weight: 700; }
-QFrame#Card { background: #1c242e; border: 1px solid #303a46; border-radius: 12px; }
-QLineEdit, QTextEdit, QSpinBox, QComboBox, QListWidget {
-    background: #1c242e; color: #f2f4f7; border: 1px solid #3b4654; border-radius: 7px; padding: 7px;
-    selection-background-color: #3978ae;
-}
-QLineEdit:focus, QTextEdit:focus, QSpinBox:focus, QComboBox:focus, QListWidget:focus { border: 1px solid #5b9bd5; }
-QPushButton { background: #202a35; color: #f2f4f7; border: 1px solid #3b4654; border-radius: 7px; padding: 8px 13px; min-height: 18px; }
-QPushButton:hover { background: #293542; }
-QPushButton:pressed { background: #334252; }
-QPushButton:disabled { color: #667085; background: #1a222b; }
-QPushButton#Primary { background: #3978ae; color: white; border: none; font-weight: 600; }
-QPushButton#Primary:hover { background: #4b8bc2; }
-QPushButton#Danger { color: #ffb4b4; }
-QMenu { background: #1c242e; color: #f2f4f7; border: 1px solid #3b4654; padding: 6px; }
-QMenu::item { padding: 7px 28px 7px 10px; border-radius: 4px; }
-QMenu::item:selected { background: #2a3948; }
-"""
 
+def apply_theme(app: QApplication, theme: str = "fixed") -> None:
+    """Apply Time Capture's fixed cream/teal theme.
 
-def apply_theme(app: QApplication, theme: str) -> None:
+    ``theme`` is intentionally ignored so older settings.json files and callers
+    remain compatible while v1.6 presents one consistent appearance.
+    """
     app.setStyle("Fusion")
-    font = QFont("Segoe UI", 10)
-    app.setFont(font)
-    if theme == "dark":
-        app.setStyleSheet(DARK_QSS)
-    elif theme == "light":
-        app.setStyleSheet(LIGHT_QSS)
-    else:
-        app.setStyleSheet("")
+    app.setFont(QFont("Segoe UI", 10))
+    app.setStyleSheet(APP_QSS)
 
 
 def make_app_icon() -> QIcon:
@@ -75,8 +353,8 @@ def make_app_icon() -> QIcon:
     pixmap.fill(QColor(0, 0, 0, 0))
     painter = QPainter(pixmap)
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-    painter.setBrush(QColor("#2f6fa7"))
-    painter.setPen(QPen(QColor("#2f6fa7"), 1))
+    painter.setBrush(QColor("#0B5C63"))
+    painter.setPen(QPen(QColor("#0B5C63"), 1))
     painter.drawEllipse(4, 4, 56, 56)
     painter.setBrush(QColor("#ffffff"))
     hand_pen = QPen(QColor("#ffffff"), 4)
@@ -89,6 +367,3 @@ def make_app_icon() -> QIcon:
     painter.drawEllipse(13, 13, 38, 38)
     painter.end()
     return QIcon(pixmap)
-
-
-from PySide6.QtCore import Qt  # kept at end to avoid cluttering the public surface

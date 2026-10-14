@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.6.1 — Project Selection Performance
+
+- Fixed lag when selecting or deselecting projects in the logging prompt.
+- Project checkbox changes now add/remove only the affected note block instead of rebuilding the entire Notes pane.
+- Existing note text and controls for other selected projects remain intact during selection changes.
+- No database, scheduler, export, or capture-behavior changes.
+
 ## v1.6.0 — UI Refresh
 
 - Redesigned the main window as a compact cream/teal vertical widget.

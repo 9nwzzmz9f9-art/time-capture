@@ -13,7 +13,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "cancel_snooze_minutes": 5,
     "start_with_windows": False,
     "launch_minimized": True,
-    "theme": "system",
+    "theme": "light",
     "database_location": "Database/timecapture.db",
     "project_list_location": "ProjectList.xlsx",
     "export_location": "Exports",

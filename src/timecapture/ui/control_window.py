@@ -3,13 +3,18 @@ from __future__ import annotations
 from datetime import date, datetime
 
 from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
     QFrame,
     QGridLayout,
     QHBoxLayout,
     QLabel,
     QMainWindow,
+    QMenu,
+    QScrollArea,
     QPushButton,
+    QSizePolicy,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -30,131 +35,196 @@ class ControlWindow(QMainWindow):
     def __init__(self) -> None:
         super().__init__()
         self.setWindowTitle("Time Capture")
-        self.setMinimumSize(620, 360)
-        self.resize(700, 410)
+        self.setMinimumSize(400, 480)
+        self.resize(420, 600)
+        self.setMaximumWidth(520)
         self.allow_close = False
 
+        scroller = QScrollArea()
+        scroller.setWidgetResizable(True)
+        scroller.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroller.setFrameShape(QFrame.Shape.NoFrame)
         central = QWidget()
-        self.setCentralWidget(central)
+        scroller.setWidget(central)
+        self.setCentralWidget(scroller)
         root = QVBoxLayout(central)
-        root.setContentsMargins(28, 24, 28, 24)
-        root.setSpacing(16)
+        root.setContentsMargins(20, 20, 20, 20)
+        root.setSpacing(14)
 
+        # Header
         header = QHBoxLayout()
+        header.setSpacing(10)
         title = QLabel("Time Capture")
         title.setObjectName("Title")
         header.addWidget(title)
         header.addStretch()
-        self.status_badge = QLabel("Idle")
-        self.status_badge.setObjectName("StatusBadge")
+
+        self.status_badge = QLabel("●  Idle")
+        self.status_badge.setObjectName("StatusPill")
+        self.status_badge.setProperty("status", "idle")
+        self.status_badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
         header.addWidget(self.status_badge)
+
+        settings_button = QToolButton()
+        settings_button.setObjectName("IconButton")
+        settings_button.setText("⚙")
+        settings_button.setAccessibleName("Settings")
+        settings_button.setToolTip("Settings")
+        settings_button.setFixedSize(44, 44)
+        settings_button.clicked.connect(self.settings_requested.emit)
+        header.addWidget(settings_button)
         root.addLayout(header)
 
-        subtitle = QLabel("Keep working. We'll keep track.")
-        subtitle.setObjectName("Subtitle")
-        root.addWidget(subtitle)
+        # Next check-in card
+        checkin_card = QFrame()
+        checkin_card.setObjectName("CheckInCard")
+        checkin = QVBoxLayout(checkin_card)
+        checkin.setContentsMargins(18, 16, 18, 16)
+        checkin.setSpacing(7)
 
-        summary_row = QHBoxLayout()
-        summary_row.setSpacing(14)
+        eyebrow = QLabel("NEXT CHECK-IN")
+        eyebrow.setObjectName("Eyebrow")
+        checkin.addWidget(eyebrow)
 
-        status_card = QFrame()
-        status_card.setObjectName("Card")
-        status_layout = QGridLayout(status_card)
-        status_layout.setContentsMargins(22, 18, 22, 18)
-        status_layout.setHorizontalSpacing(18)
-        status_layout.setVerticalSpacing(12)
-        status_layout.addWidget(QLabel("Status"), 0, 0)
-        self.state_value = QLabel("Idle")
-        self.state_value.setStyleSheet("font-weight: 600;")
-        status_layout.addWidget(self.state_value, 0, 1)
-        status_layout.addWidget(QLabel("Next reminder"), 1, 0)
-        self.next_value = QLabel("-")
-        status_layout.addWidget(self.next_value, 1, 1)
-        status_layout.addWidget(QLabel("Capture interval"), 2, 0)
-        self.interval_value = QLabel("30 minutes")
-        status_layout.addWidget(self.interval_value, 2, 1)
-        status_layout.addWidget(QLabel("Pending review"), 3, 0)
-        self.pending_value = QLabel("None")
-        status_layout.addWidget(self.pending_value, 3, 1)
-        status_layout.setColumnStretch(1, 1)
-        summary_row.addWidget(status_card, stretch=3)
+        self.next_value = QLabel("—")
+        self.next_value.setObjectName("CheckInTime")
+        checkin_font = QFont("Segoe UI Variable Display", 36)
+        checkin_font.setWeight(QFont.Weight.DemiBold)
+        self.next_value.setFont(checkin_font)
+        checkin.addWidget(self.next_value)
 
-        week_card = QFrame()
-        week_card.setObjectName("Card")
-        week_layout = QGridLayout(week_card)
-        week_layout.setContentsMargins(22, 18, 22, 18)
-        week_layout.setHorizontalSpacing(18)
-        week_layout.setVerticalSpacing(5)
-        week_title = QLabel("This Week")
-        week_title.setObjectName("MetricTitle")
-        week_layout.addWidget(week_title, 0, 0, 1, 2)
+        self.interval_caption = QLabel("Every 30 minutes · Keep working. We'll keep track.")
+        self.interval_caption.setObjectName("Caption")
+        self.interval_caption.setWordWrap(True)
+        checkin.addWidget(self.interval_caption)
 
-        self.week_day_values: dict[int, QLabel] = {}
-        for row, (weekday, label) in enumerate(
-            [(0, "Mon"), (1, "Tue"), (2, "Wed"), (3, "Thu"), (4, "Fri")],
-            start=1,
-        ):
-            week_layout.addWidget(QLabel(label), row, 0)
-            value = QLabel("0.0 h")
-            value.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-            week_layout.addWidget(value, row, 1)
-            self.week_day_values[weekday] = value
-
-        total_label = QLabel("Total")
-        total_label.setStyleSheet("font-weight: 600;")
-        week_layout.addWidget(total_label, 6, 0)
-        self.week_value = QLabel("0.0 h")
-        self.week_value.setStyleSheet("font-weight: 700;")
-        self.week_value.setAlignment(
-            Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
-        )
-        week_layout.addWidget(self.week_value, 6, 1)
-        week_layout.setColumnStretch(0, 1)
-        summary_row.addWidget(week_card, stretch=2)
-
-        root.addLayout(summary_row)
-
-        primary_row = QHBoxLayout()
-        self.start_button = QPushButton("Start Day")
-        self.start_button.setObjectName("Primary")
-        self.start_button.clicked.connect(self.start_requested.emit)
         self.pause_button = QPushButton("Pause")
+        self.pause_button.setObjectName("Primary")
+        self.pause_button.setMinimumHeight(48)
         self.pause_button.clicked.connect(self.pause_requested.emit)
-        self.resume_button = QPushButton("Resume")
-        self.resume_button.clicked.connect(self.resume_requested.emit)
-        self.review_button = QPushButton("Review Pending")
-        self.review_button.clicked.connect(self.review_requested.emit)
-        primary_row.addWidget(self.start_button)
-        primary_row.addWidget(self.pause_button)
-        primary_row.addWidget(self.resume_button)
-        primary_row.addStretch()
-        primary_row.addWidget(self.review_button)
-        root.addLayout(primary_row)
+        checkin.addWidget(self.pause_button)
 
-        secondary_row = QHBoxLayout()
+        state_buttons = QHBoxLayout()
+        state_buttons.setSpacing(10)
+        self.start_button = QPushButton("Start Day")
+        self.start_button.setObjectName("Secondary")
+        self.start_button.setMinimumHeight(44)
+        self.start_button.clicked.connect(self.start_requested.emit)
+        self.resume_button = QPushButton("Resume")
+        self.resume_button.setObjectName("Secondary")
+        self.resume_button.setMinimumHeight(44)
+        self.resume_button.clicked.connect(self.resume_requested.emit)
+        state_buttons.addWidget(self.start_button)
+        state_buttons.addWidget(self.resume_button)
+        checkin.addLayout(state_buttons)
+        root.addWidget(checkin_card)
+
+        # Pending review
+        pending_row = QFrame()
+        pending_row.setObjectName("PendingRow")
+        pending_layout = QHBoxLayout(pending_row)
+        pending_layout.setContentsMargins(4, 0, 4, 0)
+        pending_layout.setSpacing(10)
+        pending_text = QVBoxLayout()
+        pending_text.setSpacing(1)
+        pending_label = QLabel("Pending review")
+        pending_label.setObjectName("SectionTitle")
+        self.pending_value = QLabel("None")
+        self.pending_value.setObjectName("Muted")
+        pending_text.addWidget(pending_label)
+        pending_text.addWidget(self.pending_value)
+        pending_layout.addLayout(pending_text)
+        pending_layout.addStretch()
+        self.review_button = QPushButton("Review Pending")
+        self.review_button.setObjectName("Secondary")
+        self.review_button.setMinimumHeight(44)
+        self.review_button.clicked.connect(self.review_requested.emit)
+        pending_layout.addWidget(self.review_button)
+        root.addWidget(pending_row)
+
+        # Week card
+        week_card = QFrame()
+        week_card.setObjectName("WeekCard")
+        week_layout = QVBoxLayout(week_card)
+        week_layout.setContentsMargins(16, 14, 16, 16)
+        week_layout.setSpacing(10)
+        week_header = QHBoxLayout()
+        week_title = QLabel("This week")
+        week_title.setObjectName("SectionTitle")
+        self.week_value = QLabel("0.0 h")
+        self.week_value.setObjectName("WeekTotal")
+        week_header.addWidget(week_title)
+        week_header.addStretch()
+        week_header.addWidget(self.week_value)
+        week_layout.addLayout(week_header)
+
+        tiles = QHBoxLayout()
+        tiles.setSpacing(6)
+        self.week_day_values: dict[int, QLabel] = {}
+        self.week_day_tiles: dict[int, QFrame] = {}
+        for weekday, day_name in [(0, "Mon"), (1, "Tue"), (2, "Wed"), (3, "Thu"), (4, "Fri")]:
+            tile = QFrame()
+            tile.setObjectName("DayTile")
+            tile.setProperty("hasHours", False)
+            tile.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+            tile_layout = QVBoxLayout(tile)
+            tile_layout.setContentsMargins(5, 7, 5, 7)
+            tile_layout.setSpacing(2)
+            day = QLabel(day_name)
+            day.setObjectName("DayName")
+            day.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            value = QLabel("—")
+            value.setObjectName("DayHours")
+            value.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            tile_layout.addWidget(day)
+            tile_layout.addWidget(value)
+            tiles.addWidget(tile, 1)
+            self.week_day_tiles[weekday] = tile
+            self.week_day_values[weekday] = value
+        week_layout.addLayout(tiles)
+        root.addWidget(week_card)
+
+        # Actions 2x2
+        action_grid = QGridLayout()
+        action_grid.setHorizontalSpacing(10)
+        action_grid.setVerticalSpacing(10)
         add_time = QPushButton("Add Time")
+        add_time.setObjectName("Secondary")
+        add_time.setMinimumHeight(44)
         add_time.clicked.connect(self.manual_time_requested.emit)
         add_project = QPushButton("Add Project")
+        add_project.setObjectName("Secondary")
+        add_project.setMinimumHeight(44)
         add_project.clicked.connect(self.add_project_requested.emit)
         summary = QPushButton("Weekly Summary")
+        summary.setObjectName("Secondary")
+        summary.setMinimumHeight(44)
         summary.clicked.connect(self.summary_requested.emit)
-        export_week = QPushButton("Export This Week")
-        export_week.clicked.connect(self.export_week_requested.emit)
-        export = QPushButton("Export...")
-        export.clicked.connect(self.export_requested.emit)
-        settings = QPushButton("Settings")
-        settings.clicked.connect(self.settings_requested.emit)
-        secondary_row.addWidget(add_time)
-        secondary_row.addWidget(add_project)
-        secondary_row.addWidget(summary)
-        secondary_row.addWidget(export_week)
-        secondary_row.addWidget(export)
-        secondary_row.addStretch()
-        secondary_row.addWidget(settings)
-        root.addLayout(secondary_row)
-        root.addStretch()
+
+        export = QPushButton("Export ▾")
+        export.setObjectName("Secondary")
+        export.setMinimumHeight(44)
+        export_menu = QMenu(export)
+        export_week_action = export_menu.addAction("Export This Week")
+        export_week_action.triggered.connect(self.export_week_requested.emit)
+        export_more_action = export_menu.addAction("Export…")
+        export_more_action.triggered.connect(self.export_requested.emit)
+        export.setMenu(export_menu)
+
+        action_grid.addWidget(add_time, 0, 0)
+        action_grid.addWidget(add_project, 0, 1)
+        action_grid.addWidget(summary, 1, 0)
+        action_grid.addWidget(export, 1, 1)
+        root.addLayout(action_grid)
+        root.addStretch(1)
 
         self.update_state("idle", None, 30, 0, 0.0, {})
+
+    @staticmethod
+    def _refresh_style(widget: QWidget) -> None:
+        widget.style().unpolish(widget)
+        widget.style().polish(widget)
+        widget.update()
 
     def update_state(
         self,
@@ -165,32 +235,43 @@ class ControlWindow(QMainWindow):
         week_hours: float,
         week_daily_hours: dict[date, float],
     ) -> None:
-        self.interval_value.setText(f"{interval_minutes} minutes")
+        self.interval_caption.setText(
+            f"Every {interval_minutes} minutes · Keep working. We'll keep track."
+        )
         self.week_value.setText(f"{week_hours:.1f} h")
         by_weekday = {day.weekday(): hours for day, hours in week_daily_hours.items()}
         for weekday, label in self.week_day_values.items():
-            label.setText(f"{by_weekday.get(weekday, 0.0):.1f} h")
+            hours = by_weekday.get(weekday, 0.0)
+            label.setText(f"{hours:.1f} h" if hours > 0 else "—")
+            tile = self.week_day_tiles[weekday]
+            tile.setProperty("hasHours", hours > 0)
+            self._refresh_style(tile)
 
         if state == "running":
             display_state = "Active"
+            status_key = "active"
             self.start_button.setEnabled(False)
             self.pause_button.setEnabled(True)
             self.resume_button.setEnabled(False)
         elif state == "paused":
             display_state = "Paused"
+            status_key = "paused"
             self.start_button.setEnabled(False)
             self.pause_button.setEnabled(False)
             self.resume_button.setEnabled(True)
         else:
             display_state = "Idle"
+            status_key = "idle"
             self.start_button.setEnabled(True)
             self.pause_button.setEnabled(False)
             self.resume_button.setEnabled(False)
 
-        self.status_badge.setText(display_state)
-        self.state_value.setText(display_state)
+        self.status_badge.setText(f"●  {display_state}")
+        self.status_badge.setAccessibleName(display_state)
+        self.status_badge.setProperty("status", status_key)
+        self._refresh_style(self.status_badge)
         self.next_value.setText(
-            next_due.strftime("%I:%M %p").lstrip("0") if next_due else "-"
+            next_due.strftime("%I:%M %p").lstrip("0") if next_due else "—"
         )
         self.pending_value.setText(
             "None"
