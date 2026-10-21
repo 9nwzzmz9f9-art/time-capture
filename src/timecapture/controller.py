@@ -70,7 +70,9 @@ class TimeCaptureController(QObject):
         self.database = DatabaseManager(config.database_path)
         self.projects = ProjectManager(config.project_list_path, self.database)
         self.projects.ensure_workbook()
+        self.projects.ensure_tasks_sheet()
         self.project_names = self.projects.sync_to_database()
+        self.project_tasks = self.projects.read_tasks()
         self.exporter = ExcelExporter(self.database, config.export_path)
         self.consolidator = ActivityConsolidator(self.database)
         self.manual_entries = ManualEntryManager(self.database)
@@ -93,6 +95,7 @@ class TimeCaptureController(QObject):
         self.control_window.start_requested.connect(self.start_day)
         self.control_window.pause_requested.connect(self.pause)
         self.control_window.resume_requested.connect(self.resume)
+        self.control_window.end_day_requested.connect(self.end_day)
         self.control_window.review_requested.connect(self.review_pending)
         self.control_window.add_project_requested.connect(self.show_add_project)
         self.control_window.manual_time_requested.connect(self.show_manual_entry)
@@ -390,14 +393,15 @@ class TimeCaptureController(QObject):
 
         self._prompt_timer.stop()
         self._displayed_interval_id = interval.id
-        last_context = self.consolidator.latest_context()
+        last_context = self.consolidator.latest_context_with_tasks()
         self._reminder_dialog.prepare(
             interval.start_time,
             interval.end_time,
             self.project_names,
             last_context,
             self.database.pending_interval_count(),
-            self.database.note_history_by_project(interval.start_time.date()),
+            self.database.note_history_by_project_task(interval.start_time.date()),
+            self.project_tasks,
         )
         self._reminder_dialog.show()
         self._reminder_dialog.raise_()
@@ -432,6 +436,11 @@ class TimeCaptureController(QObject):
                 duration_minutes=split_minutes,
                 project=project,
                 notes=notes_by_project.get(project, ""),
+                task=(
+                    self._reminder_dialog.tasks_by_project().get(project, "")
+                    if self._reminder_dialog is not None
+                    else ""
+                ),
             )
             for project in selected_projects
         ]
@@ -475,6 +484,11 @@ class TimeCaptureController(QObject):
                 duration_minutes=split_minutes,
                 project=project,
                 notes=notes_by_project.get(project, ""),
+                task=(
+                    self._reminder_dialog.tasks_by_project().get(project, "")
+                    if self._reminder_dialog is not None
+                    else ""
+                ),
             )
             for project in selected_projects
         ]
@@ -635,7 +649,8 @@ class TimeCaptureController(QObject):
 
         dialog = ManualEntryDialog(
             self.project_names,
-            note_history_provider=self.database.note_history_by_project,
+            note_history_provider=self.database.note_history_by_project_task,
+            project_tasks=self.project_tasks,
             parent=self.control_window,
         )
         dialog.setWindowIcon(self.icon)
@@ -649,12 +664,13 @@ class TimeCaptureController(QObject):
             start_time, end_time = dialog.selected_datetimes()
             projects = dialog.selected_projects()
             notes = dialog.notes_by_project()
+            tasks = dialog.tasks_by_project()
             overlaps = self.manual_entries.find_overlaps(start_time, end_time)
             if overlaps and not self._confirm_manual_overlap(overlaps):
                 return
 
             ids = self.manual_entries.create_entry(
-                start_time, end_time, projects, notes
+                start_time, end_time, projects, notes, tasks
             )
             self.logger.info(
                 "Added manual time %s to %s for %s; activity_ids=%s",

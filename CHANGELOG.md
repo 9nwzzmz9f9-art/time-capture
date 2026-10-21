@@ -1,5 +1,27 @@
 # Changelog
 
+## v1.7.1 — Main Window End Day
+
+- Added a manual **End Day** button to the main Time Capture window.
+- The button is enabled while Active or Paused and disabled while Idle.
+- Ending while Active uses the existing safe End Day path: the current partial interval is queued for Pending Review, reminders stop, and the app returns to Idle.
+- Ending while Paused simply stops the workday; existing pending intervals remain pending.
+- Existing Friday weekly-export behavior is unchanged.
+- No database migration or scheduler change.
+
+## v1.7.0 — Project Tasks
+
+- Added optional project-specific Task dropdowns sourced from a `Tasks` worksheet in `ProjectList.xlsx`.
+- Projects with no configured tasks retain the existing Project -> Note workflow with no extra control.
+- Added `activities.task` with backward-compatible schema migration to version 4; historical rows keep a blank task.
+- Same as Last now restores Project + Task + Note.
+- Same-day note history is scoped to Project + Task when a task is selected.
+- Blank-note continuation now requires the same Project + Task in the immediately preceding contiguous interval.
+- Manual Add Time supports the same project-specific task selections.
+- Deterministic consolidation and summaries now group Day -> Project -> Task -> Note.
+- Raw Data export now includes a Task column, and Consolidated Summary includes task groupings/subtotals.
+- Existing ProjectList workbooks receive a blank Tasks worksheet on startup when writable.
+
 ## v1.6.1 — Project Selection Performance
 
 - Fixed lag when selecting or deselecting projects in the logging prompt.

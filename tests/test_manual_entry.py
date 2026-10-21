@@ -96,17 +96,17 @@ class ManualEntryTests(unittest.TestCase):
             self.assertTrue(
                 any(
                     row[3] == "Project A"
-                    and abs(float(row[4]) - 1.0) < 0.0001
-                    and row[5] == "Backfilled review"
+                    and abs(float(row[5]) - 1.0) < 0.0001
+                    and row[6] == "Backfilled review"
                     for row in raw_rows[1:]
                 )
             )
             self.assertTrue(
                 any(
                     row[3] == "Project A"
-                    and abs(float(row[4]) - 1.0) < 0.0001
-                    and row[5] == "Backfilled review"
-                    and row[6] == "manual"
+                    and abs(float(row[5]) - 1.0) < 0.0001
+                    and row[6] == "Backfilled review"
+                    and row[7] == "manual"
                     for row in raw_rows[1:]
                 )
             )
@@ -116,10 +116,10 @@ class ManualEntryTests(unittest.TestCase):
             self.assertTrue(
                 any(
                     row[0] == "Project A"
-                    and row[1] == "Backfilled review"
-                    and abs(float(row[3]) - 1.0) < 0.0001
+                    and row[2] == "Backfilled review"
+                    and abs(float(row[4]) - 1.0) < 0.0001
                     for row in summary_rows
-                    if row[3] is not None
+                    if row[4] is not None
                 )
             )
         finally:
@@ -289,6 +289,8 @@ class ManualEntryTests(unittest.TestCase):
             }
         self.assertEqual(version, SCHEMA_VERSION)
         self.assertIn("source", columns)
+        self.assertIn("task", columns)
+        self.assertEqual(activities[0].task, "")
 
 
 if __name__ == "__main__":

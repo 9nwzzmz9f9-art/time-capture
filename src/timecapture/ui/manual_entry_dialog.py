@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
     QDateEdit,
     QDialog,
     QFormLayout,
+    QFrame,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -29,19 +30,23 @@ class ManualEntryDialog(QDialog):
     def __init__(
         self,
         projects: list[str],
-        note_history_provider: Callable[[date], dict[str, list[str]]] | None = None,
+        note_history_provider: Callable[[date], dict] | None = None,
+        project_tasks: dict[str, list[str]] | None = None,
         parent=None,
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle("Add Time")
         self.setMinimumSize(560, 540)
-        self.resize(620, 590)
+        self.resize(620, 620)
         self.setWindowFlag(Qt.WindowType.WindowContextHelpButtonHint, False)
         self._projects = list(projects)
-        self._note_values: dict[str, str] = {}
+        self._project_tasks = dict(project_tasks or {})
+        self._task_values: dict[str, str] = {}
+        self._task_edits: dict[str, QComboBox] = {}
+        self._note_values: dict[tuple[str, str], str] = {}
         self._note_edits: dict[str, QComboBox] = {}
         self._note_history_provider = note_history_provider
-        self._note_history: dict[str, list[str]] = {}
+        self._note_history: dict[str, dict[str, list[str]]] = {}
 
         root = QVBoxLayout(self)
         root.setContentsMargins(22, 20, 22, 20)
@@ -101,20 +106,20 @@ class ManualEntryDialog(QDialog):
         self.project_list = QListWidget()
         self.project_list.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
         self.project_list.itemChanged.connect(self._project_selection_changed)
-        self.project_list.setMinimumHeight(150)
+        self.project_list.setMinimumHeight(140)
         root.addWidget(self.project_list, stretch=1)
 
-        notes_label = QLabel("Notes by project (optional)")
-        root.addWidget(notes_label)
+        details_label = QLabel("Work details")
+        root.addWidget(details_label)
 
         self.notes_scroll = QScrollArea()
         self.notes_scroll.setWidgetResizable(True)
-        self.notes_scroll.setMinimumHeight(72)
-        self.notes_scroll.setMaximumHeight(170)
+        self.notes_scroll.setMinimumHeight(100)
+        self.notes_scroll.setMaximumHeight(230)
         self.notes_widget = QWidget()
         self.notes_layout = QVBoxLayout(self.notes_widget)
         self.notes_layout.setContentsMargins(0, 0, 0, 0)
-        self.notes_layout.setSpacing(6)
+        self.notes_layout.setSpacing(8)
         self.notes_scroll.setWidget(self.notes_widget)
         root.addWidget(self.notes_scroll)
 
@@ -148,10 +153,18 @@ class ManualEntryDialog(QDialog):
             if self.project_list.item(index).checkState() == Qt.CheckState.Checked
         ]
 
+    def tasks_by_project(self) -> dict[str, str]:
+        return {
+            project: self._task_values.get(project, "").strip()
+            for project in self.selected_projects()
+        }
+
     def notes_by_project(self) -> dict[str, str]:
         self._sync_note_values()
         return {
-            project: self._note_values.get(project, "").strip()
+            project: self._note_values.get(
+                (project, self._task_values.get(project, "")), ""
+            ).strip()
             for project in self.selected_projects()
         }
 
@@ -159,8 +172,6 @@ class ManualEntryDialog(QDialog):
         selected_date = self.date_edit.date().toPython()
         start_time = self.start_edit.time().toPython()
         end_time = self.end_edit.time().toPython()
-        # astimezone() on a naive datetime applies the Windows local timezone,
-        # including the appropriate historical/current UTC offset for the date.
         start = datetime.combine(selected_date, start_time).astimezone()
         end = datetime.combine(selected_date, end_time).astimezone()
         return start, end
@@ -186,6 +197,14 @@ class ManualEntryDialog(QDialog):
         projects = self.selected_projects()
         if not projects:
             self.show_error("Select at least one project.")
+            return
+        missing_tasks = [
+            project
+            for project in projects
+            if self._tasks_for_project(project) and not self._task_values.get(project, "")
+        ]
+        if missing_tasks:
+            self.show_error(f"Select a task for {missing_tasks[0]}.")
             return
         start, end = self.selected_datetimes()
         if end <= start:
@@ -227,11 +246,26 @@ class ManualEntryDialog(QDialog):
         if self._note_history_provider is None:
             self._note_history = {}
             return
-        self._note_history = self._note_history_provider(self.date_edit.date().toPython())
+        raw = self._note_history_provider(self.date_edit.date().toPython())
+        self._note_history = self._normalize_note_history(raw)
+
+    @staticmethod
+    def _normalize_note_history(history: dict) -> dict[str, dict[str, list[str]]]:
+        normalized: dict[str, dict[str, list[str]]] = {}
+        for project, value in history.items():
+            if isinstance(value, dict):
+                normalized[project] = {
+                    str(task or ""): list(notes)
+                    for task, notes in value.items()
+                }
+            else:
+                normalized[project] = {"": list(value)}
+        return normalized
 
     def _sync_note_values(self) -> None:
         for project, edit in self._note_edits.items():
-            self._note_values[project] = edit.currentText()
+            task = self._task_values.get(project, "")
+            self._note_values[(project, task)] = edit.currentText()
 
     def _clear_notes_layout(self) -> None:
         while self.notes_layout.count():
@@ -240,51 +274,101 @@ class ManualEntryDialog(QDialog):
             if widget is not None:
                 widget.deleteLater()
         self._note_edits = {}
+        self._task_edits = {}
 
     def _rebuild_note_fields(self) -> None:
         self._clear_notes_layout()
         selected = self.selected_projects()
         if not selected:
-            hint = QLabel("Select a project to add an optional note.")
+            hint = QLabel("Select a project to choose a task (when available) and add a note.")
             hint.setObjectName("Subtitle")
             self.notes_layout.addWidget(hint)
             self.notes_layout.addStretch()
             return
 
         for project in selected:
-            row = QWidget()
-            row_layout = QHBoxLayout(row)
-            row_layout.setContentsMargins(0, 0, 0, 0)
-            row_layout.setSpacing(8)
+            block = QFrame()
+            block.setObjectName("NoteBlock")
+            block_layout = QVBoxLayout(block)
+            block_layout.setContentsMargins(10, 8, 10, 8)
+            block_layout.setSpacing(6)
+
             label = QLabel(project)
-            label.setMinimumWidth(150)
-            edit = QComboBox()
-            edit.setEditable(True)
-            edit.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
-            edit.setMaxVisibleItems(12)
-            edit.addItems(self._history_for_project(project))
-            line_edit = edit.lineEdit()
-            if line_edit is not None:
-                line_edit.setPlaceholderText("Select a prior note or type a new one")
-            completer = edit.completer()
-            if completer is not None:
-                completer.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
-                completer.setFilterMode(Qt.MatchFlag.MatchContains)
-            edit.setCurrentText(self._note_values.get(project, ""))
-            edit.currentTextChanged.connect(
-                lambda text, project_name=project: self._note_values.__setitem__(
-                    project_name, text
+            label.setObjectName("ProjectName")
+            block_layout.addWidget(label)
+
+            tasks = self._tasks_for_project(project)
+            if tasks:
+                task_combo = QComboBox()
+                task_combo.addItem("Select task…", "")
+                for task in tasks:
+                    task_combo.addItem(task, task)
+                current_task = self._task_values.get(project, "")
+                for index in range(1, task_combo.count()):
+                    if task_combo.itemText(index).casefold() == current_task.casefold():
+                        task_combo.setCurrentIndex(index)
+                        break
+                self._task_values[project] = str(task_combo.currentData() or "")
+                task_combo.currentIndexChanged.connect(
+                    lambda _index, project_name=project, combo=task_combo: self._task_changed(
+                        project_name, str(combo.currentData() or "")
+                    )
                 )
-            )
-            row_layout.addWidget(label)
-            row_layout.addWidget(edit, stretch=1)
-            self.notes_layout.addWidget(row)
-            self._note_edits[project] = edit
+                block_layout.addWidget(task_combo)
+                self._task_edits[project] = task_combo
+            else:
+                self._task_values[project] = ""
+
+            note_combo = self._make_note_combo(project)
+            block_layout.addWidget(note_combo)
+            self.notes_layout.addWidget(block)
+            self._note_edits[project] = note_combo
         self.notes_layout.addStretch()
 
-    def _history_for_project(self, project: str) -> list[str]:
+    def _make_note_combo(self, project: str) -> QComboBox:
+        task = self._task_values.get(project, "")
+        edit = QComboBox()
+        edit.setEditable(True)
+        edit.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
+        edit.setMaxVisibleItems(12)
+        edit.addItems(self._history_for_project_task(project, task))
+        line_edit = edit.lineEdit()
+        if line_edit is not None:
+            line_edit.setPlaceholderText("Select a prior note or type a new one")
+        completer = edit.completer()
+        if completer is not None:
+            completer.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
+            completer.setFilterMode(Qt.MatchFlag.MatchContains)
+        edit.setCurrentText(self._note_values.get((project, task), ""))
+        edit.currentTextChanged.connect(
+            lambda text, project_name=project: self._note_values.__setitem__(
+                (project_name, self._task_values.get(project_name, "")), text
+            )
+        )
+        return edit
+
+    def _task_changed(self, project: str, task: str) -> None:
+        old_task = self._task_values.get(project, "")
+        old_edit = self._note_edits.get(project)
+        if old_edit is not None:
+            self._note_values[(project, old_task)] = old_edit.currentText()
+        self._task_values[project] = task
+        self._rebuild_note_fields()
+
+    def _tasks_for_project(self, project: str) -> list[str]:
         key = project.casefold()
-        for stored_project, notes in self._note_history.items():
+        for stored_project, tasks in self._project_tasks.items():
             if stored_project.casefold() == key:
-                return list(notes)
+                return list(tasks)
+        return []
+
+    def _history_for_project_task(self, project: str, task: str) -> list[str]:
+        project_key = project.casefold()
+        task_key = task.casefold()
+        for stored_project, by_task in self._note_history.items():
+            if stored_project.casefold() != project_key:
+                continue
+            for stored_task, notes in by_task.items():
+                if stored_task.casefold() == task_key:
+                    return list(notes)
         return []

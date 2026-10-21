@@ -1,6 +1,6 @@
 # Time Capture
 
-**Current version: v1.6.1**
+**Current version: v1.7.1**
 
 Time Capture is a lightweight Windows desktop application for capturing work activity in fixed intervals without reconstructing the day later. It runs primarily from the Windows system tray and stores activity locally in SQLite.
 
@@ -13,16 +13,18 @@ The design goal is intentionally narrow: answer **"What have you been working on
 - Durable pending interval queue stored in SQLite.
 - Multi-project selection with equal time allocation.
 - Per-project notes when an interval is split across multiple projects.
+- Optional project-specific **Task** dropdowns sourced from the `Tasks` worksheet in `ProjectList.xlsx`.
 - Editable per-project note dropdowns showing unique notes already used for that project on the same date.
 - Manual **Add Time** backfill for missed work without changing the fixed reminder schedule.
-- **Same as Last** copies the previous project selection and the effective note for each project.
+- **Same as Last** copies the previous project selection, task, and effective note for each project.
 - **Save & End Day** logs the displayed interval and stops the workday.
+- A manual **End Day** button on the main window stops capture immediately and leaves any current partial interval in Pending Review.
 - **Skip Remaining** clears a backlog of pending intervals in one action.
 - Pause / resume support.
 - Current Monday-Friday hours shown by day and as a weekly total.
 - Full-history Excel master export.
 - Filtered exports by common date ranges or custom range.
-- Deterministic Date -> Project -> Note consolidation with daily and detailed/audit views.
+- Deterministic Date -> Project -> Task -> Note consolidation with daily and detailed/audit views.
 - Predictable **Export This Week** workbook with a human-readable **Consolidated Summary** plus auditable **Raw Data**.
 - Optional automatic Friday weekly export after the final pending interval is resolved.
 - Project list maintained through `ProjectList.xlsx` and the in-app Add Project command.
@@ -67,6 +69,8 @@ The normal end-of-day workflow is:
 ```text
 Select project(s)
       ->
+Select task(s), when configured
+      ->
 Enter/edit notes
       ->
 Save & End Day
@@ -74,13 +78,28 @@ Save & End Day
 
 If the app was accidentally left running and many intervals accumulated, use **Skip Remaining...** and optionally **Skip & End Day**.
 
+
+## Project tasks
+
+`ProjectList.xlsx` contains a second worksheet named **Tasks**. Time Capture creates the blank sheet automatically for existing workbooks when possible. Maintain simple Project/Task pairs there:
+
+| Project | Task |
+|---|---|
+| Project A | Specifications |
+| Project A | Project Management |
+| Project B | Design Review |
+
+When a selected project has configured tasks, its logging block shows a required Task dropdown before the optional Note field. Projects with no task rows show no Task control. Restart Time Capture after editing the workbook so the task choices are reloaded.
+
+Same-day note suggestions are scoped to **Project + Task** when a task is selected. Historical activity remains valid with a blank task.
+
 ## Manual backfill
 
-Use **Add Time** from the main window or tray menu to backfill work that occurred while the app was paused or not running. Manual entries use the same activity ledger, support multiple projects with separate notes, and are included in weekly totals, summaries, and exports. The app warns before saving time that overlaps logged activity or a pending capture interval. Manual entry never starts, stops, pauses, resumes, or shifts the fixed capture timeline.
+Use **Add Time** from the main window or tray menu to backfill work that occurred while the app was paused or not running. Manual entries use the same activity ledger, support multiple projects with separate task selections and notes, and are included in weekly totals, summaries, and exports. The app warns before saving time that overlaps logged activity or a pending capture interval. Manual entry never starts, stops, pauses, resumes, or shifts the fixed capture timeline.
 
 ## Deterministic weekly summaries
 
-Time Capture resolves blank notes only when the same project was present in the immediately preceding contiguous interval. It then groups the effective data by Date -> Project -> Note, totals the allocated minutes, and merges directly contiguous time ranges for audit. The raw activity rows are never rewritten.
+Time Capture resolves blank notes only when the same Project + Task was present in the immediately preceding contiguous interval. Projects without configured tasks retain the original project-only continuation behavior. It then groups the effective data by Date -> Project -> Task -> Note, totals the allocated minutes, and merges directly contiguous time ranges for audit. The raw activity rows are never rewritten.
 
 Use **Weekly Summary** for an in-app Daily Summary or Detailed / Audit view, with clipboard copy.
 
@@ -135,7 +154,7 @@ set PYTHONPATH=%CD%\src
 .venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
-The v1.6.1 suite includes regression coverage for configuration, database behavior and migration, fixed intervals, bulk pending skip, project-specific same-day note history, editable note dropdown behavior, deterministic blank-note continuation, consolidation, the simplified Excel export, weekly totals, and weekly automation exports. Qt UI tests are skipped automatically only in environments where PySide6 is unavailable.
+The v1.7.1 suite includes regression coverage for configuration, database behavior and migration, fixed intervals, bulk pending skip, project/task-specific same-day note history, task dropdown behavior, editable note dropdown behavior, deterministic blank-note continuation, consolidation, the simplified Excel export, weekly totals, and weekly automation exports. Qt UI tests are skipped automatically only in environments where PySide6 is unavailable.
 
 ### Build a portable executable
 
@@ -186,7 +205,7 @@ TimeCapture/
 
 ## Status
 
-The capture workflow is stable in day-to-day use. v1.6.1 is a focused performance patch for the redesigned logging prompt; it avoids rebuilding unaffected per-project note controls when project selections change. Future work should remain focused on low-friction capture, reliability, and optional downstream automation.
+The capture workflow is stable in day-to-day use. v1.7.1 adds a manual **End Day** button to the main window while retaining the v1.7 project-task workflow. Projects with no configured tasks behave exactly as before.
 
 
 ## v1.6 UI refresh

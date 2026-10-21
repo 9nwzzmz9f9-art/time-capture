@@ -24,12 +24,14 @@ class ResolvedActivity:
     effective_note: str
     interval_id: int | None
     source: str = "automatic"
+    task: str = ""
 
 
 @dataclass(frozen=True)
 class ConsolidatedEntry:
     activity_date: date
     project: str
+    task: str
     note: str
     duration_minutes: float
     ranges: tuple[TimeRange, ...]
@@ -64,7 +66,10 @@ class ActivityConsolidator:
 
         resolved: list[ResolvedActivity] = []
         previous_node: _IntervalNode | None = None
-        previous_effective: dict[str, str] = {}
+        # Continuation is scoped to Project + Task. Projects without configured
+        # tasks are represented by an empty task string and therefore preserve
+        # the pre-v1.7 project-only behavior.
+        previous_effective: dict[tuple[str, str], str] = {}
 
         for node in nodes:
             same_chain = (
@@ -72,19 +77,17 @@ class ActivityConsolidator:
                 and previous_node.start_time.date() == node.start_time.date()
                 and previous_node.end_time == node.start_time
             )
-            current_effective: dict[str, str] = {}
+            current_effective: dict[tuple[str, str], str] = {}
 
             for activity in sorted(node.activities, key=lambda item: item.id):
                 raw_note = activity.notes.strip()
+                task = activity.task.strip()
+                key = (activity.project.casefold(), task.casefold())
                 effective_note = raw_note
-                if (
-                    not raw_note
-                    and same_chain
-                    and activity.project in previous_effective
-                ):
-                    effective_note = previous_effective[activity.project]
+                if not raw_note and same_chain and key in previous_effective:
+                    effective_note = previous_effective[key]
 
-                current_effective[activity.project] = effective_note
+                current_effective[key] = effective_note
                 resolved.append(
                     ResolvedActivity(
                         start_time=activity.start_time,
@@ -95,11 +98,12 @@ class ActivityConsolidator:
                         effective_note=effective_note,
                         interval_id=activity.interval_id,
                         source=activity.source,
+                        task=task,
                     )
                 )
 
             # Every scheduled/observed interval becomes the immediate predecessor.
-            # A skipped or pending interval therefore has an empty project map and
+            # A skipped or pending interval therefore has an empty context and
             # deliberately breaks note continuation.
             previous_node = node
             previous_effective = current_effective
@@ -110,6 +114,7 @@ class ActivityConsolidator:
                 item.start_time,
                 item.end_time,
                 item.project.casefold(),
+                item.task.casefold(),
             ),
         )
 
@@ -119,14 +124,21 @@ class ActivityConsolidator:
         end_date: date | None = None,
     ) -> list[ConsolidatedEntry]:
         resolved = self.resolved_activities(start_date, end_date)
-        grouped: dict[tuple[date, str, str], list[ResolvedActivity]] = defaultdict(list)
+        grouped: dict[
+            tuple[date, str, str, str], list[ResolvedActivity]
+        ] = defaultdict(list)
         for activity in resolved:
             grouped[
-                (activity.start_time.date(), activity.project, activity.effective_note)
+                (
+                    activity.start_time.date(),
+                    activity.project,
+                    activity.task,
+                    activity.effective_note,
+                )
             ].append(activity)
 
         entries: list[ConsolidatedEntry] = []
-        for (activity_date, project, note), items in grouped.items():
+        for (activity_date, project, task, note), items in grouped.items():
             minutes = sum(item.duration_minutes for item in items)
             ranges = self._merge_ranges(
                 [TimeRange(item.start_time, item.end_time) for item in items]
@@ -135,6 +147,7 @@ class ActivityConsolidator:
                 ConsolidatedEntry(
                     activity_date=activity_date,
                     project=project,
+                    task=task,
                     note=note,
                     duration_minutes=minutes,
                     ranges=tuple(ranges),
@@ -146,12 +159,18 @@ class ActivityConsolidator:
             key=lambda item: (
                 item.activity_date,
                 item.project.casefold(),
+                item.task.casefold(),
                 item.note.casefold(),
             ),
         )
 
     def latest_context(self) -> dict[str, str]:
-        """Return effective notes by project for the most recent logged interval."""
+        """Backward-compatible effective-note context by project."""
+        detailed = self.latest_context_with_tasks()
+        return {project: note for project, (_task, note) in detailed.items()}
+
+    def latest_context_with_tasks(self) -> dict[str, tuple[str, str]]:
+        """Return Task + effective note for each project in the latest interval."""
         resolved = self.resolved_activities()
         if not resolved:
             return {}
@@ -160,7 +179,7 @@ class ActivityConsolidator:
             item.end_time for item in resolved if item.start_time == latest_start
         )
         return {
-            item.project: item.effective_note
+            item.project: (item.task, item.effective_note)
             for item in resolved
             if item.start_time == latest_start and item.end_time == latest_end
         }
@@ -186,9 +205,22 @@ class ActivityConsolidator:
                 project_entries = by_project[project]
                 project_hours = sum(item.duration_minutes for item in project_entries) / 60.0
                 lines.append(f"{project} — {project_hours:.2f} hr")
-                for entry in sorted(project_entries, key=lambda item: item.note.casefold()):
-                    label = entry.note if entry.note else "(No note)"
-                    lines.append(f"  - {label} — {entry.hours:.2f} hr")
+
+                by_task: dict[str, list[ConsolidatedEntry]] = defaultdict(list)
+                for entry in project_entries:
+                    by_task[entry.task].append(entry)
+
+                for task in sorted(by_task, key=lambda value: (value == "", value.casefold())):
+                    task_entries = by_task[task]
+                    if task:
+                        task_hours = sum(item.duration_minutes for item in task_entries) / 60.0
+                        lines.append(f"  {task} — {task_hours:.2f} hr")
+                        prefix = "    - "
+                    else:
+                        prefix = "  - "
+                    for entry in sorted(task_entries, key=lambda item: item.note.casefold()):
+                        label = entry.note if entry.note else "(No note)"
+                        lines.append(f"{prefix}{label} — {entry.hours:.2f} hr")
                 lines.append("")
             lines.append("")
 
@@ -209,10 +241,20 @@ class ActivityConsolidator:
             lines.append("")
             for entry in sorted(
                 by_date[activity_date],
-                key=lambda item: (item.project.casefold(), item.note.casefold()),
+                key=lambda item: (
+                    item.project.casefold(),
+                    item.task.casefold(),
+                    item.note.casefold(),
+                ),
             ):
                 label = entry.note if entry.note else "(No note)"
-                lines.append(f"{entry.project} — {label} — {entry.hours:.2f} hr")
+                if entry.task:
+                    heading = (
+                        f"{entry.project} — {entry.task} — {label} — {entry.hours:.2f} hr"
+                    )
+                else:
+                    heading = f"{entry.project} — {label} — {entry.hours:.2f} hr"
+                lines.append(heading)
                 for time_range in entry.ranges:
                     start = time_range.start_time.strftime("%I:%M %p").lstrip("0")
                     end = time_range.end_time.strftime("%I:%M %p").lstrip("0")

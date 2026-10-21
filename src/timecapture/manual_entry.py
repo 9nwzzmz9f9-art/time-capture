@@ -45,12 +45,14 @@ class ManualEntryManager:
         end_time: datetime,
         projects: list[str],
         notes_by_project: dict[str, str],
+        tasks_by_project: dict[str, str] | None = None,
     ) -> list[int]:
         self._validate_times(start_time, end_time)
         clean_projects = [project.strip() for project in projects if project.strip()]
         if not clean_projects:
             raise ValueError("Select at least one project.")
 
+        task_values = tasks_by_project or {}
         elapsed_minutes = (end_time - start_time).total_seconds() / 60.0
         split_minutes = elapsed_minutes / len(clean_projects)
         activities = [
@@ -61,6 +63,7 @@ class ManualEntryManager:
                 project=project,
                 notes=notes_by_project.get(project, ""),
                 source="manual",
+                task=task_values.get(project, ""),
             )
             for project in clean_projects
         ]

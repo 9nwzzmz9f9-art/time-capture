@@ -5,7 +5,7 @@ Time Capture is a local-first, event-driven Windows tray application. UI classes
 ```text
 PySide6 UI
   |-- Control Window
-  |-- Reminder Dialog (per-project notes)
+  |-- Reminder Dialog (per-project task + notes)
   |-- Weekly Summary Dialog
   |-- Manual Add Time Dialog
   |-- Add Project Dialog
@@ -33,9 +33,9 @@ Application Controller
 - **Fixed Interval Timeline**: maintains the independent capture clock. Reminder response time does not alter scheduled boundaries.
 - **Reminder Scheduler**: schedules Qt callbacks for the next timeline boundary.
 - **Interruption Guard**: can defer reminder presentation when the foreground application is full-screen.
-- **Project Manager**: keeps `ProjectList.xlsx` authoritative for selectable project names and mirrors active projects into SQLite.
+- **Project Manager**: keeps `ProjectList.xlsx` authoritative for selectable project names, reads optional project-specific tasks from the `Tasks` worksheet, and mirrors active projects into SQLite.
 - **Database Manager**: owns schema initialization/migration and transactional activity / interval writes using `sqlite3`.
-- **Activity Consolidator**: resolves strict blank-note continuation without rewriting raw data, groups Date -> Project -> Note, totals allocated minutes, and merges directly contiguous audit ranges.
+- **Activity Consolidator**: resolves strict blank-note continuation without rewriting raw data, groups Date -> Project -> Task -> Note, totals allocated minutes, and merges directly contiguous audit ranges.
 - **Manual Entry Manager**: validates manual date/time/project input, detects overlaps with logged/pending time, and writes backfill rows to the same activity ledger without interacting with the timeline.
 - **Excel Exporter**: generates a full-history Raw Data workbook plus filtered/weekly workbooks containing Consolidated Summary and Raw Data sheets.
 - **Config Manager**: manages `Config/settings.json` and resolves portable or absolute runtime paths.
@@ -47,8 +47,8 @@ Application Controller
 3. Excel export failures cannot erase captured activity because database writes occur first.
 4. Completed time blocks are durable `capture_intervals` with `pending`, `logged`, or `skipped` status.
 5. Missed reminders queue; they do not stretch or move future time boundaries.
-6. Multiple selected projects divide the interval allocation evenly and create separate activity rows, each with its own note.
-7. Blank-note continuation is allowed only when the same project existed in the immediately preceding contiguous interval; no backward search is performed.
+6. Multiple selected projects divide the interval allocation evenly and create separate activity rows, each with its own optional task and note.
+7. Blank-note continuation is allowed only when the same Project + Task existed in the immediately preceding contiguous interval; taskless projects retain the original project-only behavior and no backward search is performed.
 8. Project names are copied to historical activity rows so later project-list changes do not rewrite history.
 9. Only explicit timeline actions such as Start Day, Pause, Resume, End Day, or Exit change the active capture timeline.
 10. The Friday automation export is deferred while pending intervals remain to avoid triggering downstream automation with an incomplete week.

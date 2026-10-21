@@ -4,9 +4,9 @@ The core Time Capture workflow is stable in daily use. Future work should remain
 
 ## Near term
 
-### Validate v1.5 manual backfill in real use
+### Validate v1.7 project tasks in real use
 
-Use Add Time for missed pause/resume periods and verify that overlap warnings, per-project notes, weekly totals, and deterministic summaries behave naturally. Avoid expanding this into a general timesheet editor unless repeated use demonstrates a real need.
+Use the project-specific Task dropdown for normal capture and Add Time. Confirm the task list remains low-friction, task-specific note suggestions stay useful, and the Day -> Project -> Task -> Note summary matches the way time is ultimately entered.
 
 ### Validate deterministic summaries
 
@@ -16,7 +16,7 @@ Continue validating the Consolidated Summary against real timesheet entry. Adjus
 
 ### Proper Windows installer
 
-Replace source/portable distribution with a signed per-user setup executable after the v1.5 feature set is stable.
+Replace source/portable distribution with a signed per-user setup executable after the current feature set is stable.
 
 ### Optional downstream automation
 
@@ -29,6 +29,7 @@ The architecture can later support detection of meetings, screen sharing, locked
 ## Explicit non-goals for the core app
 
 - full project-management functionality;
+- task due dates, statuses, assignments, priorities, or subtasks;
 - a general-purpose timesheet/calendar editor;
 - corporate timesheet submission;
 - cloud database synchronization;
@@ -37,6 +38,25 @@ The architecture can later support detection of meetings, screen sharing, locked
 - utilization dashboards and analytics.
 
 ## Completed
+
+### v1.7.1
+
+- Added a manual End Day button to the main control window.
+- Reused the existing safe End Day behavior for partial intervals and Friday exports.
+- No database migration or scheduler change.
+
+### v1.7.0
+
+- Project-specific task choices from the `Tasks` worksheet in `ProjectList.xlsx`.
+- Optional Task dropdown shown only when a project has configured tasks.
+- Same as Last restores Project + Task + Note.
+- Task-specific same-day note reuse and task-aware continuation.
+- Day -> Project -> Task -> Note consolidation and export.
+- Schema version 4 with backward-compatible blank tasks for historical activity.
+
+### v1.6.1
+
+- Incremental project-selection UI updates to eliminate note-pane rebuild lag.
 
 ### v1.5.0
 

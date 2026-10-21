@@ -68,11 +68,12 @@ class ExportSummaryTests(unittest.TestCase):
                 raw = workbook["Raw Data"]
                 self.assertEqual(
                     [cell.value for cell in raw[1]],
-                    ["Date", "Start", "End", "Project", "Hours", "Notes", "Source"],
+                    ["Date", "Start", "End", "Project", "Task", "Hours", "Notes", "Source"],
                 )
-                self.assertEqual(raw["F2"].value, "Reviewed specifications")
-                self.assertIn(raw["F3"].value, (None, ""))
-                self.assertEqual(raw["G2"].value, "automatic")
+                self.assertIn(raw["E2"].value, (None, ""))
+                self.assertEqual(raw["G2"].value, "Reviewed specifications")
+                self.assertIn(raw["G3"].value, (None, ""))
+                self.assertEqual(raw["H2"].value, "automatic")
 
                 summary = workbook["Consolidated Summary"]
                 rows = list(summary.iter_rows(values_only=True))
@@ -89,19 +90,19 @@ class ExportSummaryTests(unittest.TestCase):
                 self.assertTrue(
                     any(
                         row[0] == "Project Alpha"
-                        and row[1] == "Reviewed specifications"
-                        and row[2] == expected_ranges
-                        and abs(float(row[3]) - 1.5) < 1e-6
+                        and row[2] == "Reviewed specifications"
+                        and row[3] == expected_ranges
+                        and abs(float(row[4]) - 1.5) < 1e-6
                         for row in rows
-                        if row[3] is not None
+                        if row[4] is not None
                     )
                 )
                 self.assertTrue(
                     any(
                         row[0] == "Project Alpha Total"
-                        and abs(float(row[3]) - 1.5) < 1e-6
+                        and abs(float(row[4]) - 1.5) < 1e-6
                         for row in rows
-                        if row[3] is not None
+                        if row[4] is not None
                     )
                 )
                 self.assertTrue(
@@ -112,7 +113,7 @@ class ExportSummaryTests(unittest.TestCase):
                         for row in rows
                     )
                 )
-                self.assertAlmostEqual(float(summary["D2"].value), 1.5)
+                self.assertAlmostEqual(float(summary["E2"].value), 1.5)
             finally:
                 workbook.close()
 
@@ -150,16 +151,16 @@ class ExportSummaryTests(unittest.TestCase):
                     workbook["Consolidated Summary"].iter_rows(values_only=True)
                 )
                 totals = {
-                    row[0]: float(row[3])
+                    row[0]: float(row[4])
                     for row in rows
                     if isinstance(row[0], str)
                     and row[0].endswith(" Total")
-                    and row[3] is not None
+                    and row[4] is not None
                 }
                 self.assertAlmostEqual(totals["Project A Total"], 1.0)
                 self.assertAlmostEqual(totals["Project B Total"], 1.0)
                 self.assertAlmostEqual(
-                    float(workbook["Consolidated Summary"]["D2"].value), 2.0
+                    float(workbook["Consolidated Summary"]["E2"].value), 2.0
                 )
                 self.assertAlmostEqual(sum(totals.values()), 2.0)
             finally:

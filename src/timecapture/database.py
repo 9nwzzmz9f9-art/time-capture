@@ -14,7 +14,7 @@ from timecapture.models import (
 )
 
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 VALID_INTERVAL_STATUSES = {"pending", "logged", "skipped"}
 
 
@@ -53,7 +53,8 @@ class DatabaseManager:
                     notes TEXT NOT NULL DEFAULT '',
                     created_at TEXT NOT NULL,
                     interval_id INTEGER REFERENCES capture_intervals(id),
-                    source TEXT NOT NULL DEFAULT 'automatic'
+                    source TEXT NOT NULL DEFAULT 'automatic',
+                    task TEXT NOT NULL DEFAULT ''
                 );
 
                 CREATE TABLE IF NOT EXISTS projects (
@@ -91,6 +92,10 @@ class DatabaseManager:
                 connection.execute(
                     "ALTER TABLE activities ADD COLUMN source TEXT NOT NULL DEFAULT 'automatic'"
                 )
+            if "task" not in columns:
+                connection.execute(
+                    "ALTER TABLE activities ADD COLUMN task TEXT NOT NULL DEFAULT ''"
+                )
 
             connection.executescript(
                 """
@@ -98,6 +103,8 @@ class DatabaseManager:
                     ON activities(start_time);
                 CREATE INDEX IF NOT EXISTS idx_activities_project
                     ON activities(project);
+                CREATE INDEX IF NOT EXISTS idx_activities_project_task
+                    ON activities(project, task);
                 CREATE INDEX IF NOT EXISTS idx_activities_interval_id
                     ON activities(interval_id);
                 CREATE INDEX IF NOT EXISTS idx_capture_intervals_status_start
@@ -282,8 +289,8 @@ class DatabaseManager:
                 """
                 INSERT INTO activities(
                     start_time, end_time, duration_minutes,
-                    project, notes, created_at, interval_id, source
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    project, notes, created_at, interval_id, source, task
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     activity.start_time.astimezone().isoformat(timespec="seconds"),
@@ -294,6 +301,7 @@ class DatabaseManager:
                     created_at,
                     interval_id,
                     activity.source,
+                    activity.task.strip(),
                 ),
             )
             ids.append(int(cursor.lastrowid))
@@ -335,37 +343,66 @@ class DatabaseManager:
                     if "source" in row.keys() and row["source"]
                     else "automatic"
                 ),
+                task=(
+                    str(row["task"])
+                    if "task" in row.keys() and row["task"]
+                    else ""
+                ),
             )
             for row in rows
         ]
 
-    def note_history_by_project(self, activity_date: date) -> dict[str, list[str]]:
-        """Return unique nonblank notes used by each project on one date.
+    def note_history_by_project_task(
+        self, activity_date: date
+    ) -> dict[str, dict[str, list[str]]]:
+        """Return unique same-day notes grouped by project and task.
 
-        Notes are returned most-recently-used first. Manual and automatic
-        activity rows participate equally because both are legitimate captured
-        work for the selected date.
+        The empty-string task key represents projects/activities without a task.
+        Notes are ordered most-recently-used first. Manual and automatic rows
+        participate equally.
         """
         with self.connection() as connection:
             rows = connection.execute(
                 """
-                SELECT project, notes, MAX(id) AS last_id
+                SELECT project, COALESCE(task, '') AS task, notes, MAX(id) AS last_id
                 FROM activities
                 WHERE substr(start_time, 1, 10) = ?
                   AND TRIM(notes) <> ''
-                GROUP BY project COLLATE NOCASE, notes
-                ORDER BY project COLLATE NOCASE, last_id DESC
+                GROUP BY project COLLATE NOCASE, task COLLATE NOCASE, notes
+                ORDER BY project COLLATE NOCASE, task COLLATE NOCASE, last_id DESC
                 """,
                 (activity_date.isoformat(),),
             ).fetchall()
 
-        history: dict[str, list[str]] = {}
-        canonical_names: dict[str, str] = {}
+        history: dict[str, dict[str, list[str]]] = {}
+        project_names: dict[str, str] = {}
+        task_names: dict[tuple[str, str], str] = {}
         for row in rows:
             project = str(row["project"])
-            key = project.casefold()
-            canonical = canonical_names.setdefault(key, project)
-            history.setdefault(canonical, []).append(str(row["notes"]))
+            task = str(row["task"] or "")
+            project_key = project.casefold()
+            canonical_project = project_names.setdefault(project_key, project)
+            task_key = task.casefold()
+            canonical_task = task_names.setdefault((project_key, task_key), task)
+            history.setdefault(canonical_project, {}).setdefault(canonical_task, []).append(
+                str(row["notes"])
+            )
+        return history
+
+    def note_history_by_project(self, activity_date: date) -> dict[str, list[str]]:
+        """Backward-compatible project-only view of same-day note history."""
+        nested = self.note_history_by_project_task(activity_date)
+        history: dict[str, list[str]] = {}
+        for project, by_task in nested.items():
+            seen: set[str] = set()
+            notes: list[str] = []
+            for task_notes in by_task.values():
+                for note in task_notes:
+                    key = note.casefold()
+                    if key not in seen:
+                        seen.add(key)
+                        notes.append(note)
+            history[project] = notes
         return history
 
     def last_activity_context(self) -> tuple[list[str], str]:

@@ -40,6 +40,24 @@ class UiRedesignTests(unittest.TestCase):
         self.assertEqual(window.week_day_tiles[0].property("hasHours"), True)
         window.close()
 
+
+    def test_main_window_end_day_button_tracks_state_and_emits_signal(self) -> None:
+        window = ControlWindow()
+        emitted: list[bool] = []
+        window.end_day_requested.connect(lambda: emitted.append(True))
+
+        window.update_state("idle", None, 30, 0, 0.0, {})
+        self.assertFalse(window.end_day_button.isEnabled())
+
+        window.update_state("running", datetime.now().astimezone(), 30, 0, 0.0, {})
+        self.assertTrue(window.end_day_button.isEnabled())
+        window.end_day_button.click()
+        self.assertEqual(emitted, [True])
+
+        window.update_state("paused", None, 30, 0, 0.0, {})
+        self.assertTrue(window.end_day_button.isEnabled())
+        window.close()
+
     def test_reminder_has_real_project_checkboxes_notes_chips_and_skip_remaining(self) -> None:
         dialog = ReminderDialog()
         start = datetime(2026, 9, 28, 12, 17).astimezone()

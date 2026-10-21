@@ -36,11 +36,12 @@ class ExcelExporterTests(unittest.TestCase):
                 sheet = workbook.active
                 self.assertEqual(
                     [cell.value for cell in sheet[1]],
-                    ["Date", "Start", "End", "Project", "Hours", "Notes", "Source"],
+                    ["Date", "Start", "End", "Project", "Task", "Hours", "Notes", "Source"],
                 )
                 self.assertEqual(sheet["D2"].value, "Project Gamma")
-                self.assertAlmostEqual(sheet["E2"].value, 0.5)
-                self.assertEqual(sheet["G2"].value, "automatic")
+                self.assertEqual(sheet["E2"].value, None)
+                self.assertAlmostEqual(sheet["F2"].value, 0.5)
+                self.assertEqual(sheet["H2"].value, "automatic")
             finally:
                 workbook.close()
 

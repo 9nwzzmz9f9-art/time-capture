@@ -32,12 +32,12 @@ Regenerating the same week replaces that file. If Friday auto-export is enabled,
 The primary human-readable sheet, organized by:
 
 ```text
-Day -> Project -> Effective Note
+Day -> Project -> Task -> Effective Note
 ```
 
-For each day it shows the day total, project groups, exact-note consolidation, merged contiguous time ranges, non-contiguous ranges on the same note row, note hours, and project subtotals. An overall period total is shown at the top.
+For each day it shows the day total, project/task groups, exact-note consolidation, merged contiguous time ranges, non-contiguous ranges on the same note row, note hours, and project subtotals. An overall period total is shown at the top.
 
-Blank-note continuation is resolved deterministically before grouping: a blank inherits only when the same project was present in the immediately preceding contiguous interval. No backward search is performed.
+Blank-note continuation is resolved deterministically before grouping: a blank inherits only when the same Project + Task was present in the immediately preceding contiguous interval. Projects without configured tasks use a blank task key, preserving the original project-only rule. No backward search is performed.
 
 ### `Raw Data`
 
@@ -49,6 +49,7 @@ The factual audit ledger:
 | `Start` | Activity start time |
 | `End` | Activity end time |
 | `Project` | Selected project |
+| `Task` | Optional project-specific task captured for the activity row |
 | `Hours` | Decimal hours allocated to this project row |
 | `Notes` | Raw user-entered note; intentional blanks remain blank |
 | `Source` | `automatic` or `manual` |

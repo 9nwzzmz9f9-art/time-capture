@@ -24,6 +24,7 @@ class ControlWindow(QMainWindow):
     start_requested = Signal()
     pause_requested = Signal()
     resume_requested = Signal()
+    end_day_requested = Signal()
     review_requested = Signal()
     add_project_requested = Signal()
     manual_time_requested = Signal()
@@ -117,6 +118,15 @@ class ControlWindow(QMainWindow):
         state_buttons.addWidget(self.start_button)
         state_buttons.addWidget(self.resume_button)
         checkin.addLayout(state_buttons)
+
+        self.end_day_button = QPushButton("End Day")
+        self.end_day_button.setObjectName("Secondary")
+        self.end_day_button.setMinimumHeight(44)
+        self.end_day_button.setToolTip(
+            "Stop capture now. Any current partial interval will be left for Pending Review."
+        )
+        self.end_day_button.clicked.connect(self.end_day_requested.emit)
+        checkin.addWidget(self.end_day_button)
         root.addWidget(checkin_card)
 
         # Pending review
@@ -253,18 +263,21 @@ class ControlWindow(QMainWindow):
             self.start_button.setEnabled(False)
             self.pause_button.setEnabled(True)
             self.resume_button.setEnabled(False)
+            self.end_day_button.setEnabled(True)
         elif state == "paused":
             display_state = "Paused"
             status_key = "paused"
             self.start_button.setEnabled(False)
             self.pause_button.setEnabled(False)
             self.resume_button.setEnabled(True)
+            self.end_day_button.setEnabled(True)
         else:
             display_state = "Idle"
             status_key = "idle"
             self.start_button.setEnabled(True)
             self.pause_button.setEnabled(False)
             self.resume_button.setEnabled(False)
+            self.end_day_button.setEnabled(False)
 
         self.status_badge.setText(f"●  {display_state}")
         self.status_badge.setAccessibleName(display_state)

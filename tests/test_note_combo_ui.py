@@ -72,6 +72,63 @@ class NoteComboUiTests(unittest.TestCase):
         self.assertEqual([b_combo.itemText(i) for i in range(b_combo.count())], ["Design review"])
         dialog.close()
 
+    def test_reminder_task_dropdown_filters_note_history(self) -> None:
+        dialog = ReminderDialog()
+        start = datetime.now().astimezone().replace(second=0, microsecond=0)
+        dialog.prepare(
+            start,
+            start + timedelta(minutes=30),
+            ["Project A"],
+            {},
+            1,
+            {
+                "Project A": {
+                    "Task 1": ["Task one note"],
+                    "Task 2": ["Task two note"],
+                }
+            },
+            {"Project A": ["Task 1", "Task 2"]},
+        )
+        dialog.select_project("Project A")
+        self.assertFalse(dialog.save_button.isEnabled())
+        task_combo = dialog._task_edits["Project A"]
+        task_combo.setCurrentIndex(1)
+        self.assertTrue(dialog.save_button.isEnabled())
+        self.assertEqual(dialog.tasks_by_project()["Project A"], "Task 1")
+        note_combo = dialog._note_edits["Project A"]
+        self.assertEqual(
+            [note_combo.itemText(i) for i in range(note_combo.count())],
+            ["Task one note"],
+        )
+        task_combo.setCurrentIndex(2)
+        note_combo = dialog._note_edits["Project A"]
+        self.assertEqual(
+            [note_combo.itemText(i) for i in range(note_combo.count())],
+            ["Task two note"],
+        )
+        dialog.close()
+
+    def test_manual_entry_task_selection_and_task_specific_history(self) -> None:
+        def history_provider(_activity_date):
+            return {"Project A": {"Task 1": ["Backfilled task note"]}}
+
+        dialog = ManualEntryDialog(
+            ["Project A"],
+            note_history_provider=history_provider,
+            project_tasks={"Project A": ["Task 1"]},
+        )
+        item = dialog.project_list.item(0)
+        item.setCheckState(Qt.CheckState.Checked)
+        task_combo = dialog._task_edits["Project A"]
+        task_combo.setCurrentIndex(1)
+        self.assertEqual(dialog.tasks_by_project()["Project A"], "Task 1")
+        note_combo = dialog._note_edits["Project A"]
+        self.assertEqual(
+            [note_combo.itemText(i) for i in range(note_combo.count())],
+            ["Backfilled task note"],
+        )
+        dialog.close()
+
 
 if __name__ == "__main__":
     unittest.main()

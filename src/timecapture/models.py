@@ -15,6 +15,7 @@ class ActivityInput:
     project: str
     notes: str = ""
     source: str = "automatic"
+    task: str = ""
 
 
 @dataclass(frozen=True)
@@ -28,6 +29,7 @@ class ActivityRecord:
     created_at: datetime
     interval_id: int | None = None
     source: str = "automatic"
+    task: str = ""
 
 
 @dataclass(frozen=True)

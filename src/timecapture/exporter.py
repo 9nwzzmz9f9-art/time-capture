@@ -16,6 +16,7 @@ HEADER_FILL = PatternFill("solid", fgColor="2F5D8C")
 ALTERNATE_FILL = PatternFill("solid", fgColor="EAF0F6")
 DAY_FILL = PatternFill("solid", fgColor="D9E6F2")
 SUBTOTAL_FILL = PatternFill("solid", fgColor="EEF3F8")
+TASK_TOTAL_FILL = PatternFill("solid", fgColor="F5F8FB")
 
 
 class ExcelExporter:
@@ -51,7 +52,16 @@ class ExcelExporter:
             raw_sheet = workbook.active
             raw_sheet.title = "Raw Data"
 
-        headers = ["Date", "Start", "End", "Project", "Hours", "Notes", "Source"]
+        headers = [
+            "Date",
+            "Start",
+            "End",
+            "Project",
+            "Task",
+            "Hours",
+            "Notes",
+            "Source",
+        ]
         raw_sheet.append(headers)
         for activity in activities:
             raw_sheet.append(
@@ -60,6 +70,7 @@ class ExcelExporter:
                     activity.start_time.time().replace(tzinfo=None),
                     activity.end_time.time().replace(tzinfo=None),
                     activity.project,
+                    activity.task,
                     round(activity.duration_minutes / 60.0, 4),
                     activity.notes,
                     activity.source,
@@ -90,7 +101,7 @@ class ExcelExporter:
     def _format_raw_sheet(cls, sheet) -> None:
         cls._style_header(sheet)
         last_row = max(1, sheet.max_row)
-        sheet.auto_filter.ref = f"A1:G{last_row}"
+        sheet.auto_filter.ref = f"A1:H{last_row}"
         sheet.freeze_panes = "A2"
 
         widths = {
@@ -98,9 +109,10 @@ class ExcelExporter:
             "B": 11,
             "C": 11,
             "D": 34,
-            "E": 11,
-            "F": 60,
-            "G": 13,
+            "E": 30,
+            "F": 11,
+            "G": 60,
+            "H": 13,
         }
         for column, width in widths.items():
             sheet.column_dimensions[column].width = width
@@ -115,24 +127,25 @@ class ExcelExporter:
         for column in ("B", "C"):
             for cell in sheet[column][1:]:
                 cell.number_format = "h:mm AM/PM"
-        for cell in sheet["E"][1:]:
+        for cell in sheet["F"][1:]:
             cell.number_format = "0.00"
-        for row in sheet.iter_rows(min_row=2, min_col=6, max_col=6):
+        for row in sheet.iter_rows(min_row=2, min_col=7, max_col=7):
             row[0].alignment = Alignment(wrap_text=True, vertical="top")
 
     @classmethod
     def _write_consolidated_summary(
         cls, sheet, entries: list[ConsolidatedEntry]
     ) -> None:
-        """Write the human-readable Day -> Project -> Note summary."""
+        """Write the human-readable Day -> Project -> Task -> Note summary."""
         sheet.sheet_view.showGridLines = False
         sheet.freeze_panes = "A5"
-        sheet.column_dimensions["A"].width = 34
-        sheet.column_dimensions["B"].width = 58
-        sheet.column_dimensions["C"].width = 44
-        sheet.column_dimensions["D"].width = 12
+        sheet.column_dimensions["A"].width = 32
+        sheet.column_dimensions["B"].width = 30
+        sheet.column_dimensions["C"].width = 54
+        sheet.column_dimensions["D"].width = 44
+        sheet.column_dimensions["E"].width = 12
 
-        sheet.merge_cells("A1:D1")
+        sheet.merge_cells("A1:E1")
         title = sheet["A1"]
         title.value = "Consolidated Summary"
         title.font = Font(bold=True, size=16)
@@ -142,9 +155,9 @@ class ExcelExporter:
         total_hours = sum(entry.duration_minutes for entry in entries) / 60.0
         sheet["A2"] = "Total Hours"
         sheet["A2"].font = Font(bold=True)
-        sheet["D2"] = round(total_hours, 4)
-        sheet["D2"].font = Font(bold=True)
-        sheet["D2"].number_format = "0.00"
+        sheet["E2"] = round(total_hours, 4)
+        sheet["E2"].font = Font(bold=True)
+        sheet["E2"].number_format = "0.00"
 
         if not entries:
             sheet["A4"] = "No logged activity for this period."
@@ -159,7 +172,7 @@ class ExcelExporter:
             day_entries = by_date[activity_date]
             day_hours = sum(item.duration_minutes for item in day_entries) / 60.0
 
-            sheet.merge_cells(start_row=row, start_column=1, end_row=row, end_column=4)
+            sheet.merge_cells(start_row=row, start_column=1, end_row=row, end_column=5)
             day_cell = sheet.cell(row, 1)
             day_cell.value = (
                 f"{activity_date.strftime('%A, %b %d').replace(' 0', ' ')}"
@@ -168,11 +181,11 @@ class ExcelExporter:
             day_cell.font = Font(bold=True, size=12)
             day_cell.fill = DAY_FILL
             day_cell.alignment = Alignment(vertical="center")
-            for column in range(1, 5):
+            for column in range(1, 6):
                 sheet.cell(row, column).fill = DAY_FILL
             row += 1
 
-            headers = ["Project", "Note", "Time Ranges", "Hours"]
+            headers = ["Project", "Task", "Note", "Time Ranges", "Hours"]
             for column, value in enumerate(headers, start=1):
                 cell = sheet.cell(row, column, value)
                 cell.font = Font(bold=True, color="FFFFFF")
@@ -185,48 +198,74 @@ class ExcelExporter:
                 by_project[entry.project].append(entry)
 
             for project in sorted(by_project, key=str.casefold):
-                project_entries = sorted(
-                    by_project[project],
-                    key=lambda item: (
-                        item.ranges[0].start_time if item.ranges else None,
-                        item.note.casefold(),
-                    ),
-                )
+                project_entries = by_project[project]
                 project_start_row = row
-                for index, entry in enumerate(project_entries):
-                    ranges = ", ".join(
-                        f"{item.start_time.strftime('%I:%M %p').lstrip('0')}–"
-                        f"{item.end_time.strftime('%I:%M %p').lstrip('0')}"
-                        for item in entry.ranges
-                    )
-                    sheet.cell(row, 1, project if index == 0 else "")
-                    sheet.cell(row, 2, entry.note if entry.note else "(No note)")
-                    sheet.cell(row, 3, ranges)
-                    sheet.cell(row, 4, round(entry.hours, 4))
-                    sheet.cell(row, 4).number_format = "0.00"
-                    for column in (1, 2, 3):
-                        sheet.cell(row, column).alignment = Alignment(
-                            wrap_text=True, vertical="top"
-                        )
-                    row += 1
+                by_task: dict[str, list[ConsolidatedEntry]] = defaultdict(list)
+                for entry in project_entries:
+                    by_task[entry.task].append(entry)
 
-                project_hours = (
-                    sum(item.duration_minutes for item in project_entries) / 60.0
+                project_written = False
+                task_keys = sorted(
+                    by_task,
+                    key=lambda value: (value == "", value.casefold()),
                 )
+                for task in task_keys:
+                    task_entries = sorted(
+                        by_task[task],
+                        key=lambda item: (
+                            item.ranges[0].start_time if item.ranges else None,
+                            item.note.casefold(),
+                        ),
+                    )
+                    task_start_row = row
+                    for index, entry in enumerate(task_entries):
+                        ranges = ", ".join(
+                            f"{item.start_time.strftime('%I:%M %p').lstrip('0')}–"
+                            f"{item.end_time.strftime('%I:%M %p').lstrip('0')}"
+                            for item in entry.ranges
+                        )
+                        sheet.cell(row, 1, project if not project_written else "")
+                        project_written = True
+                        sheet.cell(row, 2, task if index == 0 else "")
+                        sheet.cell(row, 3, entry.note if entry.note else "(No note)")
+                        sheet.cell(row, 4, ranges)
+                        sheet.cell(row, 5, round(entry.hours, 4))
+                        sheet.cell(row, 5).number_format = "0.00"
+                        for column in (1, 2, 3, 4):
+                            sheet.cell(row, column).alignment = Alignment(
+                                wrap_text=True, vertical="top"
+                            )
+                        row += 1
+
+                    # Task subtotals are useful only when the project actually
+                    # has named tasks. Taskless projects retain the simpler v1.6
+                    # presentation.
+                    if task:
+                        task_hours = (
+                            sum(item.duration_minutes for item in task_entries) / 60.0
+                        )
+                        sheet.cell(row, 2, f"{task} Total").font = Font(bold=True)
+                        sheet.cell(row, 5, round(task_hours, 4))
+                        sheet.cell(row, 5).font = Font(bold=True)
+                        sheet.cell(row, 5).number_format = "0.00"
+                        for column in range(2, 6):
+                            sheet.cell(row, column).fill = TASK_TOTAL_FILL
+                        row += 1
+
+                    for data_row in range(task_start_row, row - (1 if task else 0)):
+                        if (data_row - project_start_row) % 2 == 1:
+                            for column in range(1, 6):
+                                sheet.cell(data_row, column).fill = ALTERNATE_FILL
+
+                project_hours = sum(item.duration_minutes for item in project_entries) / 60.0
                 subtotal = sheet.cell(row, 1, f"{project} Total")
                 subtotal.font = Font(bold=True)
-                sheet.cell(row, 4, round(project_hours, 4))
-                sheet.cell(row, 4).font = Font(bold=True)
-                sheet.cell(row, 4).number_format = "0.00"
-                for column in range(1, 5):
+                sheet.cell(row, 5, round(project_hours, 4))
+                sheet.cell(row, 5).font = Font(bold=True)
+                sheet.cell(row, 5).number_format = "0.00"
+                for column in range(1, 6):
                     sheet.cell(row, column).fill = SUBTOTAL_FILL
                 row += 1
-
-                # Light banding within each project group without obscuring subtotals.
-                for data_row in range(project_start_row, row - 1):
-                    if (data_row - project_start_row) % 2 == 1:
-                        for column in range(1, 5):
-                            sheet.cell(data_row, column).fill = ALTERNATE_FILL
 
             row += 1
 
