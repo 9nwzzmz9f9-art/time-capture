@@ -38,7 +38,15 @@ class ExportSummaryTests(unittest.TestCase):
             )
             database.create_activities_for_interval(
                 second,
-                [ActivityInput(second_start, second_start + timedelta(minutes=30), 30, "Project Alpha", "")],
+                [
+                    ActivityInput(
+                        second_start,
+                        second_start + timedelta(minutes=30),
+                        30,
+                        "Project Alpha",
+                        "",
+                    )
+                ],
             )
             third_start = start + timedelta(hours=2)
             third = database.create_capture_interval(
@@ -65,6 +73,7 @@ class ExportSummaryTests(unittest.TestCase):
             try:
                 self.assertEqual(workbook.sheetnames, ["Consolidated Summary", "Raw Data"])
 
+                # Raw Data is intentionally unchanged by v1.7.2.
                 raw = workbook["Raw Data"]
                 self.assertEqual(
                     [cell.value for cell in raw[1]],
@@ -87,22 +96,30 @@ class ExportSummaryTests(unittest.TestCase):
                     f"{later_start.strftime('%I:%M %p').lstrip('0')}–"
                     f"{later_end.strftime('%I:%M %p').lstrip('0')}"
                 )
+
+                # New order: Project, Task, Hours, Note, Time Ranges.
+                self.assertIn(
+                    ("Project", "Task", "Hours", "Note", "Time Ranges"),
+                    rows,
+                )
                 self.assertTrue(
                     any(
                         row[0] == "Project Alpha"
-                        and row[2] == "Reviewed specifications"
-                        and row[3] == expected_ranges
-                        and abs(float(row[4]) - 1.5) < 1e-6
+                        and abs(float(row[2]) - 1.5) < 1e-6
+                        and row[3] is None
                         for row in rows
-                        if row[4] is not None
+                        if row[2] is not None
                     )
                 )
                 self.assertTrue(
                     any(
-                        row[0] == "Project Alpha Total"
-                        and abs(float(row[4]) - 1.5) < 1e-6
+                        row[0] is None
+                        and row[1] is None
+                        and abs(float(row[2]) - 1.5) < 1e-6
+                        and row[3] == "Reviewed specifications"
+                        and row[4] == expected_ranges
                         for row in rows
-                        if row[4] is not None
+                        if row[2] is not None
                     )
                 )
                 self.assertTrue(
@@ -113,31 +130,47 @@ class ExportSummaryTests(unittest.TestCase):
                         for row in rows
                     )
                 )
-                self.assertAlmostEqual(float(summary["E2"].value), 1.5)
+                self.assertAlmostEqual(float(summary["C2"].value), 1.5)
             finally:
                 workbook.close()
 
-    def test_consolidated_summary_includes_day_and_project_totals(self) -> None:
+    def test_consolidated_summary_uses_project_and_task_header_totals(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             database = DatabaseManager(root / "timecapture.db")
             start = datetime(2026, 9, 21, 8, 0, tzinfo=timezone.utc)
             database.create_activities(
                 [
-                    ActivityInput(start, start + timedelta(minutes=30), 30, "Project A", "Review"),
+                    ActivityInput(
+                        start,
+                        start + timedelta(minutes=30),
+                        30,
+                        "Project A",
+                        "Review",
+                        task="Design",
+                    ),
                     ActivityInput(
                         start + timedelta(minutes=30),
                         start + timedelta(hours=1),
                         30,
                         "Project A",
                         "Coordination",
+                        task="Design",
                     ),
                     ActivityInput(
                         start + timedelta(hours=1),
                         start + timedelta(hours=2),
                         60,
+                        "Project A",
+                        "Client call",
+                        task="PM",
+                    ),
+                    ActivityInput(
+                        start + timedelta(hours=2),
+                        start + timedelta(hours=3),
+                        60,
                         "Project B",
-                        "Design",
+                        "Field review",
                     ),
                 ]
             )
@@ -147,22 +180,40 @@ class ExportSummaryTests(unittest.TestCase):
             )
             workbook = load_workbook(output, data_only=True)
             try:
-                rows = list(
-                    workbook["Consolidated Summary"].iter_rows(values_only=True)
-                )
-                totals = {
-                    row[0]: float(row[4])
+                summary = workbook["Consolidated Summary"]
+                rows = list(summary.iter_rows(values_only=True))
+
+                # Project headers contain project daily totals in the Hours column.
+                project_totals = {
+                    row[0]: float(row[2])
                     for row in rows
-                    if isinstance(row[0], str)
-                    and row[0].endswith(" Total")
-                    and row[4] is not None
+                    if row[0] in {"Project A", "Project B"} and row[2] is not None
                 }
-                self.assertAlmostEqual(totals["Project A Total"], 1.0)
-                self.assertAlmostEqual(totals["Project B Total"], 1.0)
-                self.assertAlmostEqual(
-                    float(workbook["Consolidated Summary"]["E2"].value), 2.0
+                self.assertAlmostEqual(project_totals["Project A"], 2.0)
+                self.assertAlmostEqual(project_totals["Project B"], 1.0)
+
+                # Named tasks get their own subtotal/header rows.
+                task_totals = {
+                    row[1]: float(row[2])
+                    for row in rows
+                    if row[1] in {"Design", "PM"} and row[2] is not None
+                }
+                self.assertAlmostEqual(task_totals["Design"], 1.0)
+                self.assertAlmostEqual(task_totals["PM"], 1.0)
+
+                # Project names are not repeated on note detail rows.
+                self.assertTrue(
+                    any(
+                        row[0] is None
+                        and row[1] is None
+                        and row[3] == "Review"
+                        and abs(float(row[2]) - 0.5) < 1e-6
+                        for row in rows
+                        if row[2] is not None
+                    )
                 )
-                self.assertAlmostEqual(sum(totals.values()), 2.0)
+                self.assertAlmostEqual(float(summary["C2"].value), 3.0)
+                self.assertAlmostEqual(sum(project_totals.values()), 3.0)
             finally:
                 workbook.close()
 

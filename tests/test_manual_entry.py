@@ -116,10 +116,19 @@ class ManualEntryTests(unittest.TestCase):
             self.assertTrue(
                 any(
                     row[0] == "Project A"
-                    and row[2] == "Backfilled review"
-                    and abs(float(row[4]) - 1.0) < 0.0001
+                    and abs(float(row[2]) - 1.0) < 0.0001
                     for row in summary_rows
-                    if row[4] is not None
+                    if row[2] is not None
+                )
+            )
+            self.assertTrue(
+                any(
+                    row[0] is None
+                    and row[1] is None
+                    and abs(float(row[2]) - 1.0) < 0.0001
+                    and row[3] == "Backfilled review"
+                    for row in summary_rows
+                    if row[2] is not None
                 )
             )
         finally:

@@ -231,17 +231,27 @@ class TaskFeatureTests(unittest.TestCase):
             self.assertTrue(
                 any(
                     row[0] == "Project A"
-                    and row[1] == "Specifications"
-                    and row[2] == "Reviewed specs"
+                    and abs(float(row[2]) - 1.0) < 1e-6
                     for row in rows
+                    if row[2] is not None
                 )
             )
             self.assertTrue(
                 any(
-                    row[1] == "Specifications Total"
-                    and abs(float(row[4]) - 1.0) < 1e-6
+                    row[1] == "Specifications"
+                    and abs(float(row[2]) - 1.0) < 1e-6
                     for row in rows
-                    if row[4] is not None
+                    if row[2] is not None
+                )
+            )
+            self.assertTrue(
+                any(
+                    row[0] is None
+                    and row[1] is None
+                    and row[3] == "Reviewed specs"
+                    and abs(float(row[2]) - 0.5) < 1e-6
+                    for row in rows
+                    if row[2] is not None
                 )
             )
         finally:

@@ -35,7 +35,7 @@ The primary human-readable sheet, organized by:
 Day -> Project -> Task -> Effective Note
 ```
 
-For each day it shows the day total, project/task groups, exact-note consolidation, merged contiguous time ranges, non-contiguous ranges on the same note row, note hours, and project subtotals. An overall period total is shown at the top.
+For each day it shows a prominent day-total header. The visible columns are `Project | Task | Hours | Note | Time Ranges`. Each project begins with a shaded project-total header row, named tasks receive subtotal/header rows, and note-level detail rows preserve exact-note consolidation, merged contiguous time ranges, and non-contiguous ranges on the same row. An overall period total is shown at the top.
 
 Blank-note continuation is resolved deterministically before grouping: a blank inherits only when the same Project + Task was present in the immediately preceding contiguous interval. Projects without configured tasks use a blank task key, preserving the original project-only rule. No backward search is performed.
 

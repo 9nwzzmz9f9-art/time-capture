@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.7.2 — Consolidated Summary Layout
+
+- Reordered Consolidated Summary columns to Project, Task, Hours, Note, Time Ranges.
+- Added prominent daily headers and shaded project header rows containing daily project totals.
+- Added task subtotal/header rows while preserving exact-note consolidation and audit time ranges.
+- Removed repeated project names from note-level detail rows.
+- Kept Raw Data unchanged.
+
 ## v1.7.1 — Main Window End Day
 
 - Added a manual **End Day** button to the main Time Capture window.

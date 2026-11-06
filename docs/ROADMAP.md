@@ -73,3 +73,9 @@ The architecture can later support detection of meetings, screen sharing, locked
 - Deterministic Date -> Project -> Note consolidation.
 - Daily and Detailed / Audit summary views.
 - Summary worksheets in weekly and filtered Excel exports.
+### v1.7.2
+
+- Reformat Consolidated Summary for faster timesheet transfer: Project -> Task -> Hours on the left, Note and Time Ranges on the right.
+- Use day-total headers and shaded project-total header rows.
+- Preserve Raw Data and all deterministic consolidation rules.
+

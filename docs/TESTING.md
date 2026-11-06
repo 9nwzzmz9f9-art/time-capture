@@ -8,7 +8,7 @@ Run:
 run_tests.bat
 ```
 
-The v1.7.1 suite defines **59 tests** covering the existing capture/export workflow, manual backfill, project/task-specific same-day note history, project task dropdowns, editable note dropdowns, the simplified consolidated export, the v1.6 UI redesign, and incremental project-selection behavior. Qt UI tests skip automatically only when PySide6 is unavailable. Manual-entry coverage includes:
+The v1.7.2 suite defines **59 tests** covering the existing capture/export workflow, manual backfill, project/task-specific same-day note history, project task dropdowns, editable note dropdowns, the simplified consolidated export, the v1.6 UI redesign, and incremental project-selection behavior. Qt UI tests skip automatically only when PySide6 is unavailable. Manual-entry coverage includes:
 
 - creating a simple manual entry;
 - multi-project manual entries with independent notes and equal allocation;
@@ -67,5 +67,5 @@ GitHub Actions runs the core tests on Windows for supported Python versions.
 - Confirm `TimeCaptureLog.xlsx` contains the Raw Data sheet with Date, Start, End, Project, Task, Hours, Notes, and Source.
 - Confirm manual entries appear in Raw Data with `Source = manual`.
 - Confirm filtered and weekly exports contain only Consolidated Summary and Raw Data.
-- Confirm Consolidated Summary shows daily totals, project/task subtotals, consolidated note rows, and merged/non-contiguous time ranges correctly.
+- Confirm Consolidated Summary uses the column order Project, Task, Hours, Note, Time Ranges; shows prominent daily totals; uses shaded project total headers; shows named task subtotal rows; and preserves consolidated note rows plus merged/non-contiguous time ranges.
 - Compare consolidated totals/ranges against manual + automatic raw rows.

@@ -1,6 +1,6 @@
 # Time Capture
 
-**Current version: v1.7.1**
+**Current version: v1.7.2**
 
 Time Capture is a lightweight Windows desktop application for capturing work activity in fixed intervals without reconstructing the day later. It runs primarily from the Windows system tray and stores activity locally in SQLite.
 
@@ -113,6 +113,8 @@ TimeCapture_Week_2026-08-10_to_2026-08-14.xlsx
 
 When **Automatically export the current workweek when Friday ends** is enabled, a Friday **Save & End Day** creates the weekly export after all older pending intervals are resolved. The export folder can be pointed at a locally synchronized OneDrive folder for downstream Power Automate / Copilot workflows.
 
+The **Consolidated Summary** columns are `Project | Task | Hours | Note | Time Ranges`. Each day has a prominent total header; each project has a shaded total header; named tasks have subtotal rows; and note-level rows retain exact-note totals plus merged/non-contiguous audit ranges. The **Raw Data** sheet is unchanged.
+
 See [docs/AUTOMATION_HANDOFF.md](docs/AUTOMATION_HANDOFF.md) for the workbook format and intended downstream processing.
 
 ## Repository safety
@@ -154,7 +156,7 @@ set PYTHONPATH=%CD%\src
 .venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
-The v1.7.1 suite includes regression coverage for configuration, database behavior and migration, fixed intervals, bulk pending skip, project/task-specific same-day note history, task dropdown behavior, editable note dropdown behavior, deterministic blank-note continuation, consolidation, the simplified Excel export, weekly totals, and weekly automation exports. Qt UI tests are skipped automatically only in environments where PySide6 is unavailable.
+The v1.7.2 suite includes regression coverage for configuration, database behavior and migration, fixed intervals, bulk pending skip, project/task-specific same-day note history, task dropdown behavior, editable note dropdown behavior, deterministic blank-note continuation, consolidation, the simplified Excel export, weekly totals, and weekly automation exports. Qt UI tests are skipped automatically only in environments where PySide6 is unavailable.
 
 ### Build a portable executable
 
@@ -205,7 +207,7 @@ TimeCapture/
 
 ## Status
 
-The capture workflow is stable in day-to-day use. v1.7.1 adds a manual **End Day** button to the main window while retaining the v1.7 project-task workflow. Projects with no configured tasks behave exactly as before.
+The capture workflow is stable in day-to-day use. v1.7.2 refines the **Consolidated Summary** Excel layout for faster timesheet entry: Project -> Task -> Hours is emphasized on the left, with notes and time ranges to the right. Raw Data and the underlying deterministic consolidation logic are unchanged.
 
 
 ## v1.6 UI refresh
