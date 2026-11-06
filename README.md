@@ -1,6 +1,6 @@
 # Time Capture
 
-**Current version: v1.7.2**
+**Current version: v1.7.3**
 
 Time Capture is a lightweight Windows desktop application for capturing work activity in fixed intervals without reconstructing the day later. It runs primarily from the Windows system tray and stores activity locally in SQLite.
 
@@ -94,6 +94,9 @@ When a selected project has configured tasks, its logging block shows a required
 Same-day note suggestions are scoped to **Project + Task** when a task is selected. Historical activity remains valid with a blank task.
 
 ## Manual backfill
+
+The Add Time form has one scrolling work area, so selecting a task does not squeeze its Note field under the footer. The routine logging prompt scrolls selected work details into view. When work details overflow, the mouse wheel can scroll them even while pointing at the project list; use **Shift+wheel**, the project scrollbar, or the project filter to navigate the project list. Closed task/note dropdowns do not change selection from mouse-wheel movement.
+
 
 Use **Add Time** from the main window or tray menu to backfill work that occurred while the app was paused or not running. Manual entries use the same activity ledger, support multiple projects with separate task selections and notes, and are included in weekly totals, summaries, and exports. The app warns before saving time that overlaps logged activity or a pending capture interval. Manual entry never starts, stops, pauses, resumes, or shifts the fixed capture timeline.
 

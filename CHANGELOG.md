@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.7.3 — Scrolling and Work-Details Visibility
+
+- Fixed Add Time layout: a single scrolling work region makes Task and Note fields reachable; the project chooser no longer expands at the expense of work details.
+- Kept Add Time action buttons visible while scrolling.
+- Automatically brings newly selected project work details into view, including after task selection.
+- When work details overflow, scrolling over project selection moves the work-details region by default; Shift+wheel (or the project scrollbar/filter) still browses projects.
+- Prevented mouse-wheel movement from unintentionally changing a closed Task or Note dropdown.
+- No data model, capture schedule, or Excel export changes.
+
 ## v1.7.2 — Consolidated Summary Layout
 
 - Reordered Consolidated Summary columns to Project, Task, Hours, Note, Time Ranges.

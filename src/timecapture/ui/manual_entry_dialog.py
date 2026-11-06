@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import date, datetime, timedelta
 from typing import Callable
 
-from PySide6.QtCore import QDate, QTime, Qt, Signal
+from PySide6.QtCore import QDate, QTime, Qt, QTimer, Signal
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QComboBox,
@@ -18,10 +18,13 @@ from PySide6.QtWidgets import (
     QListWidgetItem,
     QPushButton,
     QScrollArea,
+    QSizePolicy,
     QTimeEdit,
     QVBoxLayout,
     QWidget,
 )
+
+from .scrolling import ScrollSafeComboBox, WorkFirstProjectList
 
 
 class ManualEntryDialog(QDialog):
@@ -36,8 +39,8 @@ class ManualEntryDialog(QDialog):
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle("Add Time")
-        self.setMinimumSize(560, 540)
-        self.resize(620, 620)
+        self.setMinimumSize(540, 500)
+        self.resize(640, 700)
         self.setWindowFlag(Qt.WindowType.WindowContextHelpButtonHint, False)
         self._projects = list(projects)
         self._project_tasks = dict(project_tasks or {})
@@ -98,30 +101,51 @@ class ManualEntryDialog(QDialog):
         self.error_label.hide()
         root.addWidget(self.error_label)
 
+        # A single scrolling body prevents the project list from stealing all
+        # available height and keeps Task/Note fields reachable at high DPI.
+        # The action buttons stay outside this scroll area and remain visible.
+        self.body_scroll = QScrollArea()
+        self.body_scroll.setWidgetResizable(True)
+        self.body_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.body_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self.body_widget = QWidget()
+        self.body_layout = QVBoxLayout(self.body_widget)
+        self.body_layout.setContentsMargins(0, 0, 4, 0)
+        self.body_layout.setSpacing(10)
+
         self.search_edit = QLineEdit()
         self.search_edit.setPlaceholderText("Filter projects")
         self.search_edit.textChanged.connect(self._filter_projects)
-        root.addWidget(self.search_edit)
+        self.body_layout.addWidget(self.search_edit)
 
-        self.project_list = QListWidget()
+        self.project_list = WorkFirstProjectList()
         self.project_list.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
         self.project_list.itemChanged.connect(self._project_selection_changed)
-        self.project_list.setMinimumHeight(140)
-        root.addWidget(self.project_list, stretch=1)
+        self.project_list.setFixedHeight(150)
+        self.project_list.setToolTip(
+            "Scroll to work details with the wheel; hold Shift to scroll the project list. "
+            "You can also use Filter projects or the list scrollbar."
+        )
+        self.project_list.wheel_target = self.body_scroll
+        self.body_layout.addWidget(self.project_list)
 
-        details_label = QLabel("Work details")
-        root.addWidget(details_label)
+        self.details_label = QLabel("Work details")
+        self.details_label.setObjectName("SectionTitle")
+        self.body_layout.addWidget(self.details_label)
 
-        self.notes_scroll = QScrollArea()
-        self.notes_scroll.setWidgetResizable(True)
-        self.notes_scroll.setMinimumHeight(100)
-        self.notes_scroll.setMaximumHeight(230)
+        # Note blocks participate in the single scrolling body instead of
+        # being squeezed into the old 230px-tall nested scrolling region.
         self.notes_widget = QWidget()
+        self.notes_widget.setSizePolicy(
+            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum
+        )
         self.notes_layout = QVBoxLayout(self.notes_widget)
         self.notes_layout.setContentsMargins(0, 0, 0, 0)
         self.notes_layout.setSpacing(8)
-        self.notes_scroll.setWidget(self.notes_widget)
-        root.addWidget(self.notes_scroll)
+        self.body_layout.addWidget(self.notes_widget)
+        self.body_layout.addStretch()
+        self.body_scroll.setWidget(self.body_widget)
+        root.addWidget(self.body_scroll, stretch=1)
 
         utility = QHBoxLayout()
         add_project = QPushButton("Add Project")
@@ -234,8 +258,21 @@ class ManualEntryDialog(QDialog):
             item.setHidden(query not in item.text().casefold())
 
     def _project_selection_changed(self) -> None:
+        previously_shown = set(self._note_edits)
         self._sync_note_values()
         self._rebuild_note_fields()
+        newly_selected = [
+            name for name in self.selected_projects() if name not in previously_shown
+        ]
+        if newly_selected:
+            QTimer.singleShot(
+                0, lambda name=newly_selected[-1]: self._show_work_field(name)
+            )
+
+    def _show_work_field(self, project: str) -> None:
+        field = self._task_edits.get(project) or self._note_edits.get(project)
+        if field is not None:
+            self.body_scroll.ensureWidgetVisible(field, 0, 24)
 
     def _date_changed(self, _selected_date=None) -> None:
         self._sync_note_values()
@@ -299,7 +336,7 @@ class ManualEntryDialog(QDialog):
 
             tasks = self._tasks_for_project(project)
             if tasks:
-                task_combo = QComboBox()
+                task_combo = ScrollSafeComboBox()
                 task_combo.addItem("Select task…", "")
                 for task in tasks:
                     task_combo.addItem(task, task)
@@ -327,7 +364,7 @@ class ManualEntryDialog(QDialog):
 
     def _make_note_combo(self, project: str) -> QComboBox:
         task = self._task_values.get(project, "")
-        edit = QComboBox()
+        edit = ScrollSafeComboBox()
         edit.setEditable(True)
         edit.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
         edit.setMaxVisibleItems(12)
@@ -354,6 +391,7 @@ class ManualEntryDialog(QDialog):
             self._note_values[(project, old_task)] = old_edit.currentText()
         self._task_values[project] = task
         self._rebuild_note_fields()
+        QTimer.singleShot(0, lambda name=project: self._show_work_field(name))
 
     def _tasks_for_project(self, project: str) -> list[str]:
         key = project.casefold()

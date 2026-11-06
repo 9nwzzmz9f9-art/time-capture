@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -17,6 +17,8 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+
+from .scrolling import ScrollSafeComboBox, WorkFirstProjectScroll
 
 
 class _ProjectRow(QFrame):
@@ -129,7 +131,7 @@ class ReminderDialog(QDialog):
         self.search_edit.textChanged.connect(self._filter_projects)
         left.addWidget(self.search_edit)
 
-        self.project_scroll = QScrollArea()
+        self.project_scroll = WorkFirstProjectScroll()
         self.project_scroll.setWidgetResizable(True)
         self.project_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.project_scroll.setFrameShape(QFrame.Shape.NoFrame)
@@ -176,6 +178,9 @@ class ReminderDialog(QDialog):
         self.notes_layout.setSpacing(10)
         self.notes_scroll.setWidget(self.notes_widget)
         right.addWidget(self.notes_scroll, 1)
+        # After a project is chosen, wheel motion over the project pane can
+        # reach long Task/Note blocks. Shift+wheel still browses projects.
+        self.project_scroll.wheel_target = self.notes_scroll
         body.addWidget(right_card, 1)
         root.addLayout(body, 1)
 
@@ -398,10 +403,18 @@ class ReminderDialog(QDialog):
     def _project_toggled(self, project: str, checked: bool) -> None:
         if checked:
             self._add_note_field(project)
+            QTimer.singleShot(
+                0, lambda name=project: self._show_work_field(name)
+            )
         else:
             self._remove_note_field(project)
         self._update_selected_count()
         self._update_save_state()
+
+    def _show_work_field(self, project: str) -> None:
+        field = self._task_edits.get(project) or self._note_edits.get(project)
+        if field is not None:
+            self.notes_scroll.ensureWidgetVisible(field, 0, 20)
 
     def _update_selected_count(self) -> None:
         count = len(self.selected_projects())
@@ -436,7 +449,7 @@ class ReminderDialog(QDialog):
             task_label = QLabel("Task")
             task_label.setObjectName("Caption")
             block_layout.addWidget(task_label)
-            task_edit = QComboBox()
+            task_edit = ScrollSafeComboBox()
             task_edit.setMinimumHeight(44)
             task_edit.setAccessibleName(f"Task for {project}")
             task_edit.addItem("Select task…", "")
@@ -479,7 +492,7 @@ class ReminderDialog(QDialog):
         note_label.setObjectName("Caption")
         layout.addWidget(note_label)
 
-        edit = QComboBox()
+        edit = ScrollSafeComboBox()
         edit.setEditable(True)
         edit.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
         edit.setMaxVisibleItems(12)
@@ -543,6 +556,7 @@ class ReminderDialog(QDialog):
         self._task_values[project] = task
         self._build_note_controls(project)
         self._update_save_state()
+        QTimer.singleShot(0, lambda name=project: self._show_work_field(name))
 
     def _show_empty_notes_hint(self) -> None:
         if self._empty_notes_hint is not None:

@@ -1,5 +1,7 @@
-...............................ssss................sssss...
+Time Capture v1.7.3 - non-GUI and available regression suite
 ----------------------------------------------------------------------
-Ran 59 tests in 1.490s
+Ran 63 tests in 0.802s
 
-OK (skipped=9)
+OK (skipped=13)
+
+Qt UI tests run with PySide6 on the Windows installation.
