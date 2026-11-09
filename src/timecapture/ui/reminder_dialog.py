@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QPushButton,
     QScrollArea,
+    QSpinBox,
     QSizePolicy,
     QVBoxLayout,
     QWidget,
@@ -54,8 +55,8 @@ class _ProjectRow(QFrame):
 
 
 class ReminderDialog(QDialog):
-    save_requested = Signal(list, dict)
-    save_and_end_day_requested = Signal(list, dict)
+    save_requested = Signal(list, dict, float)
+    save_and_end_day_requested = Signal(list, dict, float)
     skip_requested = Signal()
     skip_remaining_requested = Signal()
     add_project_requested = Signal()
@@ -71,6 +72,7 @@ class ReminderDialog(QDialog):
         self._projects: list[str] = []
         self._last_context: dict[str, tuple[str, str]] = {}
         self._pending_count = 1
+        self._elapsed_minutes = 30.0
         self._project_tasks: dict[str, list[str]] = {}
         self._task_values: dict[str, str] = {}
         self._task_edits: dict[str, QComboBox] = {}
@@ -184,6 +186,28 @@ class ReminderDialog(QDialog):
         body.addWidget(right_card, 1)
         root.addLayout(body, 1)
 
+        exclusion = QHBoxLayout()
+        exclusion.setSpacing(10)
+        self.exclude_checkbox = QCheckBox("Exclude non-worked time")
+        self.exclude_checkbox.setAccessibleName("Exclude non-worked time")
+        self.exclude_checkbox.toggled.connect(self._update_exclusion_state)
+        exclusion.addWidget(self.exclude_checkbox)
+        self.exclude_minutes = QSpinBox()
+        self.exclude_minutes.setRange(1, 29)
+        self.exclude_minutes.setValue(15)
+        self.exclude_minutes.setSuffix(" min")
+        self.exclude_minutes.setSingleStep(5)
+        self.exclude_minutes.setAccessibleName("Minutes away")
+        self.exclude_minutes.setMinimumHeight(38)
+        self.exclude_minutes.valueChanged.connect(self._update_logged_time)
+        exclusion.addWidget(self.exclude_minutes)
+        self.worked_label = QLabel("30 min logged")
+        self.worked_label.setObjectName("Muted")
+        exclusion.addWidget(self.worked_label)
+        exclusion.addStretch()
+        root.addLayout(exclusion)
+        self._update_exclusion_state(False)
+
         footer = QHBoxLayout()
         footer.setSpacing(8)
         skip = QPushButton("Skip This")
@@ -239,6 +263,18 @@ class ReminderDialog(QDialog):
         self._note_values = {}
         self._note_history = self._normalize_note_history(note_history or {})
         elapsed = max(0, round((end_time - start_time).total_seconds() / 60))
+        self._elapsed_minutes = max(0.0, (end_time - start_time).total_seconds() / 60.0)
+        max_excluded = max(0, int(self._elapsed_minutes - 0.00001))
+        # Leave at least some work time; fully non-worked intervals use Skip This.
+        if max_excluded >= self._elapsed_minutes:
+            max_excluded -= 1
+        self.exclude_checkbox.blockSignals(True)
+        self.exclude_checkbox.setChecked(False)
+        self.exclude_checkbox.setEnabled(max_excluded >= 1)
+        self.exclude_checkbox.blockSignals(False)
+        self.exclude_minutes.setRange(1, max(1, max_excluded))
+        self.exclude_minutes.setValue(min(15, max(1, max_excluded)))
+        self._update_exclusion_state(False)
         start_text = start_time.strftime("%I:%M %p").lstrip("0")
         end_text = end_time.strftime("%I:%M %p").lstrip("0")
         date_text = start_time.strftime("%a, %b %d").replace(" 0", " ")
@@ -634,19 +670,38 @@ class ReminderDialog(QDialog):
         self.save_button.setEnabled(enabled)
         self.end_day_button.setEnabled(enabled)
 
+    def _update_exclusion_state(self, _enabled: bool) -> None:
+        self.exclude_minutes.setVisible(self.exclude_checkbox.isChecked())
+        self._update_logged_time()
+
+    def excluded_minutes_value(self) -> float:
+        return (
+            float(self.exclude_minutes.value())
+            if self.exclude_checkbox.isEnabled() and self.exclude_checkbox.isChecked()
+            else 0.0
+        )
+
+    def _update_logged_time(self, *_args) -> None:
+        minutes = max(0.0, self._elapsed_minutes - self.excluded_minutes_value())
+        self.worked_label.setText(f"{minutes:g} min to log")
+
     def _save(self) -> None:
         projects = self.selected_projects()
         if not projects or not self._tasks_complete():
             return
         self._action_in_progress = True
-        self.save_requested.emit(projects, self.notes_by_project())
+        self.save_requested.emit(
+            projects, self.notes_by_project(), self.excluded_minutes_value()
+        )
 
     def _save_and_end_day(self) -> None:
         projects = self.selected_projects()
         if not projects or not self._tasks_complete():
             return
         self._action_in_progress = True
-        self.save_and_end_day_requested.emit(projects, self.notes_by_project())
+        self.save_and_end_day_requested.emit(
+            projects, self.notes_by_project(), self.excluded_minutes_value()
+        )
 
     def _skip(self) -> None:
         self._action_in_progress = True

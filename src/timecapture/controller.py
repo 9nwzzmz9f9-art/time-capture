@@ -19,6 +19,7 @@ from timecapture.config import ConfigManager
 from timecapture.consolidation import ActivityConsolidator
 from timecapture.database import DatabaseManager
 from timecapture.exporter import ExcelExporter
+from timecapture.exclusion import allocate_minutes, worked_minutes
 from timecapture.interruption import InterruptionGuard
 from timecapture.manual_entry import ManualEntryManager, TimeOverlap
 from timecapture.models import ActivityInput
@@ -414,8 +415,32 @@ class TimeCaptureController(QObject):
         )
         self.logger.info("Reminder displayed for interval id=%s", interval.id)
 
+    def _build_capture_activities(
+        self, interval, selected_projects: list[str],
+        notes_by_project: dict[str, str], excluded_minutes: float,
+    ) -> list[ActivityInput]:
+        split_minutes = allocate_minutes(
+            interval.duration_minutes, excluded_minutes, len(selected_projects)
+        )
+        task_map = (
+            self._reminder_dialog.tasks_by_project()
+            if self._reminder_dialog is not None else {}
+        )
+        return [
+            ActivityInput(
+                start_time=interval.start_time,
+                end_time=interval.end_time,
+                duration_minutes=split_minutes,
+                project=project,
+                notes=notes_by_project.get(project, ""),
+                task=task_map.get(project, ""),
+            )
+            for project in selected_projects
+        ]
+
     def _save_activity(
-        self, selected_projects: list[str], notes_by_project: dict[str, str]
+        self, selected_projects: list[str], notes_by_project: dict[str, str],
+        excluded_minutes: float = 0.0,
     ) -> None:
         interval = self.database.oldest_pending_interval()
         if (
@@ -427,24 +452,13 @@ class TimeCaptureController(QObject):
             self._close_reminder()
             self._update_ui()
             return
-        elapsed_minutes = interval.duration_minutes
-        split_minutes = elapsed_minutes / len(selected_projects)
-        activities = [
-            ActivityInput(
-                start_time=interval.start_time,
-                end_time=interval.end_time,
-                duration_minutes=split_minutes,
-                project=project,
-                notes=notes_by_project.get(project, ""),
-                task=(
-                    self._reminder_dialog.tasks_by_project().get(project, "")
-                    if self._reminder_dialog is not None
-                    else ""
-                ),
-            )
-            for project in selected_projects
-        ]
-        self.database.create_activities_for_interval(interval.id, activities)
+        elapsed_minutes = worked_minutes(interval.duration_minutes, excluded_minutes)
+        activities = self._build_capture_activities(
+            interval, selected_projects, notes_by_project, excluded_minutes
+        )
+        self.database.create_activities_for_interval(
+            interval.id, activities, excluded_minutes=excluded_minutes
+        )
         self.logger.info(
             "Saved fixed interval id=%s for %s (%0.2f total minutes)",
             interval.id,
@@ -462,7 +476,8 @@ class TimeCaptureController(QObject):
             )
 
     def _save_and_end_day(
-        self, selected_projects: list[str], notes_by_project: dict[str, str]
+        self, selected_projects: list[str], notes_by_project: dict[str, str],
+        excluded_minutes: float = 0.0,
     ) -> None:
         interval = self.database.oldest_pending_interval()
         if (
@@ -475,24 +490,13 @@ class TimeCaptureController(QObject):
             self._update_ui()
             return
 
-        elapsed_minutes = interval.duration_minutes
-        split_minutes = elapsed_minutes / len(selected_projects)
-        activities = [
-            ActivityInput(
-                start_time=interval.start_time,
-                end_time=interval.end_time,
-                duration_minutes=split_minutes,
-                project=project,
-                notes=notes_by_project.get(project, ""),
-                task=(
-                    self._reminder_dialog.tasks_by_project().get(project, "")
-                    if self._reminder_dialog is not None
-                    else ""
-                ),
-            )
-            for project in selected_projects
-        ]
-        self.database.create_activities_for_interval(interval.id, activities)
+        elapsed_minutes = worked_minutes(interval.duration_minutes, excluded_minutes)
+        activities = self._build_capture_activities(
+            interval, selected_projects, notes_by_project, excluded_minutes
+        )
+        self.database.create_activities_for_interval(
+            interval.id, activities, excluded_minutes=excluded_minutes
+        )
         self.logger.info(
             "Saved final interval id=%s for %s (%0.2f total minutes) and ended day",
             interval.id,
@@ -754,6 +758,7 @@ class TimeCaptureController(QObject):
             return False
         if not silent:
             self._notify("Weekly export complete", str(path))
+            self._open_export_folder_after_manual_export(path)
         self.logger.info(
             "Weekly Excel export completed: %s through %s -> %s",
             monday,
@@ -822,6 +827,7 @@ class TimeCaptureController(QObject):
             QMessageBox.critical(self.control_window, "Export Failed", str(exc))
             return
         self._notify("Export complete", str(path))
+        self._open_export_folder_after_manual_export(path)
         self.logger.info(
             "Filtered Excel export completed: %s through %s -> %s",
             start_date,
@@ -919,6 +925,7 @@ class TimeCaptureController(QObject):
             return False
         if not silent:
             self._notify("Export complete", str(path))
+            self._open_export_folder_after_manual_export(path)
         self.logger.info("Master Excel export completed: %s", path)
         return True
 
@@ -985,6 +992,21 @@ class TimeCaptureController(QObject):
         if self.tray.isVisible():
             self.tray.showMessage(
                 title, message, QSystemTrayIcon.MessageIcon.Information, 4000
+            )
+
+    def _open_export_folder_after_manual_export(self, exported_path: Path) -> None:
+        """Open the exported workbook's folder without affecting export success.
+
+        Manual exports should be easy to find, but a File Explorer error must
+        not turn a successfully written Excel workbook into a failed export.
+        Automatic/background exports must never call this method.
+        """
+        try:
+            self._open_folder(exported_path.parent)
+        except Exception:
+            self.logger.exception(
+                "Export succeeded, but its folder could not be opened: %s",
+                exported_path.parent,
             )
 
     @staticmethod

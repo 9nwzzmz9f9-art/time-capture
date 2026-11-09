@@ -224,7 +224,7 @@ class TaskFeatureTests(unittest.TestCase):
             raw = workbook["Raw Data"]
             self.assertEqual(
                 [cell.value for cell in raw[1]],
-                ["Date", "Start", "End", "Project", "Task", "Hours", "Notes", "Source"],
+                ["Date", "Start", "End", "Project", "Task", "Hours", "Notes", "Source", "Interval Excluded (min)"],
             )
             self.assertEqual(raw["E2"].value, "Specifications")
             rows = list(workbook["Consolidated Summary"].iter_rows(values_only=True))

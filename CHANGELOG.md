@@ -1,4 +1,21 @@
+## v1.7.5 — Exclude non-worked time (2026-11-09)
+
+- Optional per-interval excluded minutes in routine logging and Save & End Day.
+- Same fixed interval schedule and project/task/note workflow; worked minutes split evenly.
+- Backward-compatible SQLite schema v5 migration adding `capture_intervals.excluded_minutes`.
+- Raw Data audit column; consolidated ranges annotate exclusions rather than implying exact work spans.
+- A source-only rollback script is included in the updater to preserve newly logged data.
+
 # Changelog
+
+## v1.7.4 — Open Export Folder After Manual Export
+
+- After successful **Export This Week** or **Export…**, opens the configured export directory in File Explorer.
+- Also opens the export directory for any explicitly requested full-history export.
+- Automatic background exports (including Friday End Day and master updates after logging) remain silent and do not open File Explorer.
+- Failure to open the directory is logged but does not mark an otherwise successful Excel export as failed.
+- No changes to the database, workbook contents, export naming, schedule, or consolidation.
+
 
 ## v1.7.3 — Scrolling and Work-Details Visibility
 

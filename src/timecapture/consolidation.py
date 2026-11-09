@@ -12,6 +12,16 @@ from timecapture.models import ActivityRecord, CaptureIntervalRecord
 class TimeRange:
     start_time: datetime
     end_time: datetime
+    excluded_minutes: float = 0.0
+
+
+def range_exclusion_label(time_range: TimeRange) -> str:
+    """An excluded duration has no known placement inside the capture window."""
+    minutes = time_range.excluded_minutes
+    if not minutes:
+        return ""
+    display = f"{minutes:g}"
+    return f" ({display} min excluded)"
 
 
 @dataclass(frozen=True)
@@ -25,6 +35,7 @@ class ResolvedActivity:
     interval_id: int | None
     source: str = "automatic"
     task: str = ""
+    interval_excluded_minutes: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -99,6 +110,7 @@ class ActivityConsolidator:
                         interval_id=activity.interval_id,
                         source=activity.source,
                         task=task,
+                        interval_excluded_minutes=activity.interval_excluded_minutes,
                     )
                 )
 
@@ -141,7 +153,8 @@ class ActivityConsolidator:
         for (activity_date, project, task, note), items in grouped.items():
             minutes = sum(item.duration_minutes for item in items)
             ranges = self._merge_ranges(
-                [TimeRange(item.start_time, item.end_time) for item in items]
+                [TimeRange(item.start_time, item.end_time, item.interval_excluded_minutes)
+                 for item in items]
             )
             entries.append(
                 ConsolidatedEntry(
@@ -258,7 +271,7 @@ class ActivityConsolidator:
                 for time_range in entry.ranges:
                     start = time_range.start_time.strftime("%I:%M %p").lstrip("0")
                     end = time_range.end_time.strftime("%I:%M %p").lstrip("0")
-                    lines.append(f"  - {start}–{end}")
+                    lines.append(f"  - {start}–{end}{range_exclusion_label(time_range)}")
                 lines.append("")
             lines.append("")
 
@@ -272,7 +285,11 @@ class ActivityConsolidator:
         merged = [ordered[0]]
         for current in ordered[1:]:
             previous = merged[-1]
-            if current.start_time == previous.end_time:
+            if (
+                current.start_time == previous.end_time
+                and not previous.excluded_minutes
+                and not current.excluded_minutes
+            ):
                 merged[-1] = TimeRange(previous.start_time, current.end_time)
             else:
                 merged.append(current)

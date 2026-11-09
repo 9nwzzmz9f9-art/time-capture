@@ -6,6 +6,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Iterator, Sequence
 
+from timecapture.exclusion import worked_minutes
 from timecapture.models import (
     ActivityInput,
     ActivityRecord,
@@ -14,7 +15,7 @@ from timecapture.models import (
 )
 
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 VALID_INTERVAL_STATUSES = {"pending", "logged", "skipped"}
 
 
@@ -77,6 +78,7 @@ class DatabaseManager:
                         CHECK(status IN ('pending', 'logged', 'skipped')),
                     created_at TEXT NOT NULL,
                     resolved_at TEXT,
+                    excluded_minutes REAL NOT NULL DEFAULT 0 CHECK(excluded_minutes >= 0),
                     UNIQUE(start_time, end_time)
                 );
                 """
@@ -95,6 +97,16 @@ class DatabaseManager:
             if "task" not in columns:
                 connection.execute(
                     "ALTER TABLE activities ADD COLUMN task TEXT NOT NULL DEFAULT ''"
+                )
+
+            interval_columns = {
+                str(row["name"])
+                for row in connection.execute("PRAGMA table_info(capture_intervals)")
+            }
+            if "excluded_minutes" not in interval_columns:
+                connection.execute(
+                    "ALTER TABLE capture_intervals ADD COLUMN excluded_minutes "
+                    "REAL NOT NULL DEFAULT 0 CHECK(excluded_minutes >= 0)"
                 )
 
             connection.executescript(
@@ -249,28 +261,38 @@ class DatabaseManager:
             return self._insert_activities(connection, activities, interval_id=None)
 
     def create_activities_for_interval(
-        self, interval_id: int, activities: Sequence[ActivityInput]
+        self, interval_id: int, activities: Sequence[ActivityInput],
+        excluded_minutes: float = 0.0,
     ) -> list[int]:
         if not activities:
             raise ValueError("At least one activity is required.")
         resolved_at = datetime.now().astimezone().isoformat(timespec="microseconds")
         with self.connection() as connection:
             interval = connection.execute(
-                "SELECT status FROM capture_intervals WHERE id = ?",
+                "SELECT status, start_time, end_time FROM capture_intervals WHERE id = ?",
                 (interval_id,),
             ).fetchone()
             if interval is None:
                 raise ValueError("Capture interval was not found.")
             if str(interval["status"]) != "pending":
                 raise ValueError("The capture interval is no longer pending.")
+            elapsed_minutes = (
+                datetime.fromisoformat(interval["end_time"])
+                - datetime.fromisoformat(interval["start_time"])
+            ).total_seconds() / 60.0
+            expected_worked = worked_minutes(elapsed_minutes, excluded_minutes)
+            if excluded_minutes and abs(
+                sum(item.duration_minutes for item in activities) - expected_worked
+            ) > 0.005:
+                raise ValueError("Allocated project minutes do not match worked minutes.")
             ids = self._insert_activities(connection, activities, interval_id=interval_id)
             connection.execute(
                 """
                 UPDATE capture_intervals
-                SET status = 'logged', resolved_at = ?
+                SET status = 'logged', resolved_at = ?, excluded_minutes = ?
                 WHERE id = ?
                 """,
-                (resolved_at, interval_id),
+                (resolved_at, round(float(excluded_minutes), 4), interval_id),
             )
         return ids
 
@@ -310,18 +332,21 @@ class DatabaseManager:
     def list_activities(
         self, start_date: date | None = None, end_date: date | None = None
     ) -> list[ActivityRecord]:
-        query = "SELECT * FROM activities"
+        query = (
+            "SELECT a.*, COALESCE(ci.excluded_minutes, 0) AS interval_excluded_minutes "
+            "FROM activities a LEFT JOIN capture_intervals ci ON a.interval_id = ci.id"
+        )
         clauses: list[str] = []
         parameters: list[object] = []
         if start_date is not None:
-            clauses.append("substr(start_time, 1, 10) >= ?")
+            clauses.append("substr(a.start_time, 1, 10) >= ?")
             parameters.append(start_date.isoformat())
         if end_date is not None:
-            clauses.append("substr(start_time, 1, 10) <= ?")
+            clauses.append("substr(a.start_time, 1, 10) <= ?")
             parameters.append(end_date.isoformat())
         if clauses:
             query += " WHERE " + " AND ".join(clauses)
-        query += " ORDER BY start_time, id"
+        query += " ORDER BY a.start_time, a.id"
         with self.connection() as connection:
             rows = connection.execute(query, tuple(parameters)).fetchall()
         return [
@@ -348,6 +373,7 @@ class DatabaseManager:
                     if "task" in row.keys() and row["task"]
                     else ""
                 ),
+                interval_excluded_minutes=float(row["interval_excluded_minutes"]),
             )
             for row in rows
         ]
@@ -469,4 +495,5 @@ class DatabaseManager:
             status=str(row["status"]),
             created_at=datetime.fromisoformat(str(row["created_at"])),
             resolved_at=datetime.fromisoformat(str(resolved)) if resolved else None,
+            excluded_minutes=float(row["excluded_minutes"]),
         )

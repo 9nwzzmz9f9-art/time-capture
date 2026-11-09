@@ -30,6 +30,7 @@ class ActivityRecord:
     interval_id: int | None = None
     source: str = "automatic"
     task: str = ""
+    interval_excluded_minutes: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -40,6 +41,7 @@ class CaptureIntervalRecord:
     status: str
     created_at: datetime
     resolved_at: datetime | None = None
+    excluded_minutes: float = 0.0
 
     @property
     def duration_minutes(self) -> float:

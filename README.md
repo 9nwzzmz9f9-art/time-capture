@@ -1,10 +1,35 @@
 # Time Capture
 
-**Current version: v1.7.3**
+**Current version: v1.7.5**
 
 Time Capture is a lightweight Windows desktop application for capturing work activity in fixed intervals without reconstructing the day later. It runs primarily from the Windows system tray and stores activity locally in SQLite.
 
 The design goal is intentionally narrow: answer **"What have you been working on?"** every so often, then let the captured activity feed support timesheets and downstream automation.
+
+
+## Exclude non-worked time (v1.7.5)
+
+In the normal 30-minute reminder, **Exclude non-worked time** is off by default.
+Check it if you were away for part of that capture interval, then enter how many
+minutes were not worked (for example, 15). The prompt shows the minutes that will
+be logged. **Save** and **Save & End Day** both use the adjusted amount.
+
+- The original scheduled interval stays unchanged and the next reminder does not move.
+- Only worked minutes are allocated equally across selected projects. Weekly/daily totals use these reduced allocations.
+- To exclude an *entire* interval, continue using **Skip This**.
+- The database preserves the excluded minutes once per scheduled capture interval.
+- **Raw Data** retains the original eight columns and appends `Interval Excluded (min)`.
+  For multiple projects sharing one interval this last value repeats, **so do not sum it across rows**.
+- The Consolidated Summary and detailed audit include labels such as
+  `2:00 PM–2:30 PM (15 min excluded)`; they do **not** pretend to know which part
+  of the interval was missed. Partially excluded ranges are kept distinct.
+- The automatic Friday export and other export paths retain their normal behavior.
+
+**Rollback:** the v1.7.5 update ZIP includes a separate `rollback_v1_7_5.bat`.
+Run it after exiting Time Capture to restore your previous application source.
+It intentionally **does not restore the old database**, so time logged since the
+update is not lost. The previous version may not display exclusion annotations,
+but saved worked hours remain correct.
 
 ## Current features
 
@@ -216,3 +241,5 @@ The capture workflow is stable in day-to-day use. v1.7.2 refines the **Consolida
 ## v1.6 UI refresh
 
 Time Capture uses a fixed cream/teal desktop theme. The main control window is a compact weekly-status widget, and the logging prompt uses a two-pane project/notes layout with per-project note history chips. This is a presentation-layer change; capture and storage behavior is unchanged from v1.5.1.
+
+**Export convenience (v1.7.5):** Manually exporting **This Week** or a selected date range opens the destination folder in File Explorer after the workbook is written. Automatic exports stay silent.

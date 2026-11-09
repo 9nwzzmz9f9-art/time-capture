@@ -77,7 +77,7 @@ class ExportSummaryTests(unittest.TestCase):
                 raw = workbook["Raw Data"]
                 self.assertEqual(
                     [cell.value for cell in raw[1]],
-                    ["Date", "Start", "End", "Project", "Task", "Hours", "Notes", "Source"],
+                    ["Date", "Start", "End", "Project", "Task", "Hours", "Notes", "Source", "Interval Excluded (min)"],
                 )
                 self.assertIn(raw["E2"].value, (None, ""))
                 self.assertEqual(raw["G2"].value, "Reviewed specifications")

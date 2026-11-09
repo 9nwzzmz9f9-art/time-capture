@@ -8,7 +8,9 @@ from tempfile import NamedTemporaryFile
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 
-from timecapture.consolidation import ActivityConsolidator, ConsolidatedEntry
+from timecapture.consolidation import (
+    ActivityConsolidator, ConsolidatedEntry, range_exclusion_label,
+)
 from timecapture.database import DatabaseManager
 
 
@@ -62,6 +64,7 @@ class ExcelExporter:
             "Hours",
             "Notes",
             "Source",
+            "Interval Excluded (min)",
         ]
         raw_sheet.append(headers)
         for activity in activities:
@@ -75,6 +78,7 @@ class ExcelExporter:
                     round(activity.duration_minutes / 60.0, 4),
                     activity.notes,
                     activity.source,
+                    activity.interval_excluded_minutes,
                 ]
             )
         self._format_raw_sheet(raw_sheet)
@@ -102,7 +106,7 @@ class ExcelExporter:
     def _format_raw_sheet(cls, sheet) -> None:
         cls._style_header(sheet)
         last_row = max(1, sheet.max_row)
-        sheet.auto_filter.ref = f"A1:H{last_row}"
+        sheet.auto_filter.ref = f"A1:I{last_row}"
         sheet.freeze_panes = "A2"
 
         widths = {
@@ -114,6 +118,7 @@ class ExcelExporter:
             "F": 11,
             "G": 60,
             "H": 13,
+            "I": 22,
         }
         for column, width in widths.items():
             sheet.column_dimensions[column].width = width
@@ -130,6 +135,8 @@ class ExcelExporter:
                 cell.number_format = "h:mm AM/PM"
         for cell in sheet["F"][1:]:
             cell.number_format = "0.00"
+        for cell in sheet["I"][1:]:
+            cell.number_format = "0.##"
         for row in sheet.iter_rows(min_row=2, min_col=7, max_col=7):
             row[0].alignment = Alignment(wrap_text=True, vertical="top")
 
@@ -283,6 +290,7 @@ class ExcelExporter:
                         ranges = ", ".join(
                             f"{item.start_time.strftime('%I:%M %p').lstrip('0')}–"
                             f"{item.end_time.strftime('%I:%M %p').lstrip('0')}"
+                            f"{range_exclusion_label(item)}"
                             for item in entry.ranges
                         )
                         # Project and task are intentionally blank on detail rows;

@@ -36,7 +36,7 @@ class ExcelExporterTests(unittest.TestCase):
                 sheet = workbook.active
                 self.assertEqual(
                     [cell.value for cell in sheet[1]],
-                    ["Date", "Start", "End", "Project", "Task", "Hours", "Notes", "Source"],
+                    ["Date", "Start", "End", "Project", "Task", "Hours", "Notes", "Source", "Interval Excluded (min)"],
                 )
                 self.assertEqual(sheet["D2"].value, "Project Gamma")
                 self.assertEqual(sheet["E2"].value, None)

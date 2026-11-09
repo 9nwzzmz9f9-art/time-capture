@@ -1,7 +1,5 @@
-Time Capture v1.7.3 - non-GUI and available regression suite
-----------------------------------------------------------------------
-Ran 63 tests in 0.802s
-
-OK (skipped=13)
-
-Qt UI tests run with PySide6 on the Windows installation.
+Time Capture v1.7.5 local validation
+Command: PYTHONPATH=src python -m unittest discover -s tests -q
+78 tests: OK (21 Qt-dependent tests skipped; PySide6 unavailable in this environment).
+python -m compileall -q src tests: OK
+Windows updater reruns the entire suite including Qt tests before reporting success.
