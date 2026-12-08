@@ -102,26 +102,36 @@ class ReminderDialog(QDialog):
         root.setContentsMargins(22, 20, 22, 18)
         root.setSpacing(14)
 
-        header = QHBoxLayout()
-        header.setSpacing(14)
-        header_text = QVBoxLayout()
-        header_text.setSpacing(3)
+        # Title row: heading on the left, queue pill on the right.
+        header = QVBoxLayout()
+        header.setSpacing(4)
+        header_top = QHBoxLayout()
+        header_top.setSpacing(14)
         title = QLabel("What have you been working on?")
         title.setObjectName("Title")
-        header_text.addWidget(title)
-        interval_row = QHBoxLayout()
-        interval_row.setSpacing(6)
+        header_top.addWidget(title, 0, Qt.AlignmentFlag.AlignTop)
+        header_top.addStretch(1)
+        self.queue_label = QLabel("1 interval to review")
+        self.queue_label.setObjectName("QueuePill")
+        self.queue_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        header_top.addWidget(self.queue_label, 0, Qt.AlignmentFlag.AlignTop)
+        header.addLayout(header_top)
+
+        # The interval text gets its own full-width row. Sharing a row with the
+        # queue controls cannot work at the dialog's minimum width with Segoe UI
+        # metrics on Windows: whichever widget loses the squeeze clips its text.
         self.interval_label = QLabel("")
         self.interval_label.setObjectName("Subtitle")
-        # Wide fonts (Segoe UI on Windows) overflow the row at the minimum
-        # width; wrap onto a second line instead of clipping, so the queue
-        # buttons keep their space.
         self.interval_label.setWordWrap(True)
-        self.interval_label.setMinimumWidth(220)
+        self.interval_label.setMinimumWidth(0)
         self.interval_label.setSizePolicy(
-            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred
+            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum
         )
-        interval_row.addWidget(self.interval_label, 1)
+        header.addWidget(self.interval_label)
+
+        # Queue navigation sits on its own compact row underneath.
+        nav_row = QHBoxLayout()
+        nav_row.setSpacing(6)
         self.prev_button = QPushButton("‹")
         self.prev_button.setObjectName("QueueNav")
         self.prev_button.setToolTip("Previous pending")
@@ -137,15 +147,11 @@ class ReminderDialog(QDialog):
         for button in (self.prev_button, self.next_button):
             button.setFixedWidth(30)
             button.setAutoDefault(False)
-        interval_row.addWidget(self.prev_button)
-        interval_row.addWidget(self.position_label)
-        interval_row.addWidget(self.next_button)
-        header_text.addLayout(interval_row)
-        header.addLayout(header_text, 1)
-        self.queue_label = QLabel("1 interval to review")
-        self.queue_label.setObjectName("QueuePill")
-        self.queue_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        header.addWidget(self.queue_label, 0, Qt.AlignmentFlag.AlignTop)
+        nav_row.addWidget(self.prev_button)
+        nav_row.addWidget(self.position_label)
+        nav_row.addWidget(self.next_button)
+        nav_row.addStretch(1)
+        header.addLayout(nav_row)
         root.addLayout(header)
 
         body = QHBoxLayout()
@@ -380,14 +386,27 @@ class ReminderDialog(QDialog):
             self.skip_remaining_button.setVisible(True)
         self.save_button.setText("Save")
 
+    def _sync_counter_width(self) -> None:
+        """Keep the counter wide enough for its own text at the real font size.
+
+        A stylesheet applied after construction changes the font metrics, so a
+        width taken from ``sizeHint()`` at build time can be too small and the
+        counter clips ("10 of 12" needs more room on Segoe UI than on macOS).
+        """
+        metrics = self.position_label.fontMetrics()
+        self.position_label.setMinimumWidth(
+            metrics.horizontalAdvance(self.position_label.text()) + 8
+        )
+
+    def showEvent(self, event) -> None:  # noqa: N802 - Qt naming
+        super().showEvent(event)
+        self._sync_counter_width()
+
     def set_queue_position(self, queue_position: tuple[int, int]) -> None:
         position, total = queue_position
         self._queue_position = (max(1, position), max(1, total))
         self.position_label.setText(f"{self._queue_position[0]} of {self._queue_position[1]}")
-        # Pin the counter to the width its text actually needs for this font.
-        # Without this the row over-subscribes at the minimum width and Qt
-        # shrinks the counter until "10 of 12" is clipped (seen on Windows).
-        self.position_label.setMinimumWidth(self.position_label.sizeHint().width())
+        self._sync_counter_width()
         self._update_navigation_state()
 
     def _update_navigation_state(self) -> None:

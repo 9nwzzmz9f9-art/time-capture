@@ -105,20 +105,32 @@ class ReminderNavigationDialogTests(unittest.TestCase):
         self.assertGreaterEqual(
             self.dialog.position_label.width(), self.dialog.position_label.sizeHint().width()
         )
-        row = [
-            label,
+        # The interval text owns a full-width row above the queue controls, so
+        # its width tracks the dialog rather than competing with the buttons.
+        content_width = self.dialog.width() - 44  # root margins
+        self.assertGreaterEqual(
+            label.width(), int(content_width * 0.9),
+            f"interval label got {label.width()} of {content_width}px",
+        )
+        nav_row = [
             self.dialog.prev_button,
             self.dialog.position_label,
             self.dialog.next_button,
-            self.dialog.queue_label,
         ]
-        for left, right in zip(row, row[1:]):
+        for left, right in zip(nav_row, nav_row[1:]):
             with self.subTest(left=left.text(), right=right.text()):
                 self._assert_fully_visible(left)
                 self._assert_fully_visible(right)
                 self.assertLess(
                     self._rect_in_dialog(left).right(), self._rect_in_dialog(right).left()
                 )
+        self._assert_fully_visible(label)
+        self._assert_fully_visible(self.dialog.queue_label)
+        # Text row sits above the navigation row.
+        self.assertLessEqual(
+            self._rect_in_dialog(label).bottom(),
+            self._rect_in_dialog(self.dialog.prev_button).top(),
+        )
         # Compact QueueNav style, and not stretched by a wrapped label.
         plain = QPushButton("›", self.dialog)
         plain.ensurePolished()
@@ -132,11 +144,12 @@ class ReminderNavigationDialogTests(unittest.TestCase):
         self._assert_header_fits()
 
     def test_header_wraps_instead_of_clipping_with_wide_fonts(self) -> None:
-        # Windows metrics make the interval wider than the row at 760 px;
-        # a larger subtitle font reproduces that on every platform.
+        # Windows metrics make the interval text much wider than macOS's. With
+        # the text on its own row it may fit on one line or wrap; either way
+        # every line must be visible.
         self._show_long_interval(extra_qss=WIDE_SUBTITLE_QSS)
         label = self.dialog.interval_label
-        self.assertGreater(label.height(), 1.5 * label.fontMetrics().lineSpacing())
+        self.assertGreaterEqual(label.height(), label.heightForWidth(label.width()))
         self._assert_header_fits()
 
     def test_wrapped_header_keeps_actions_on_a_small_laptop_screen(self) -> None:
