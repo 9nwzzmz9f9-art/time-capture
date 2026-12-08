@@ -258,6 +258,17 @@ QFrame#ProjectRow[selected="true"] QCheckBox {
     font-weight: 600;
 }
 
+/* Pending queue navigation */
+QPushButton#QueueNav {
+    padding: 0px;
+    min-height: 22px;
+    font-size: 12pt;
+    font-weight: 600;
+}
+QPushButton#QueueNav:focus {
+    padding: 0px;
+}
+
 /* Today chips */
 QPushButton#Chip {
     background: #DCEBEC;
@@ -318,6 +329,25 @@ QScrollBar::handle:vertical {
 }
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
     height: 0px;
+}
+
+/* Tables */
+QTableWidget {
+    background: #FFFDF7;
+    border: 1px solid #DDD3BC;
+    border-radius: 8px;
+    gridline-color: #EAE2CF;
+    selection-background-color: #DCEBEC;
+    selection-color: #0B4C52;
+    outline: 0;
+}
+QHeaderView::section {
+    background: #F0EADA;
+    color: #6B6353;
+    border: none;
+    border-bottom: 1px solid #DDD3BC;
+    padding: 6px 8px;
+    font-weight: 600;
 }
 
 QMenu {

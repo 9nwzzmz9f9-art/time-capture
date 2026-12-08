@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
@@ -7,8 +8,14 @@ from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Font, PatternFill
 
 from timecapture.database import DatabaseManager
+from timecapture.logging_setup import LOGGER_NAME
 
 
+logger = logging.getLogger(LOGGER_NAME)
+
+PROJECT_LIST_FALLBACK_WARNING = (
+    "Project list could not be read — using the projects stored in the database"
+)
 PROJECTS_SHEET = "Projects"
 TASKS_SHEET = "Tasks"
 HEADER_FILL = "2F5D8C"
@@ -25,6 +32,9 @@ class ProjectManager:
     def __init__(self, workbook_path: Path, database: DatabaseManager) -> None:
         self.workbook_path = workbook_path
         self.database = database
+        # Set by read_projects when the workbook could not be read and the
+        # projects mirrored in SQLite were used instead.
+        self.read_warning: str | None = None
 
     def ensure_workbook(self) -> None:
         if self.workbook_path.exists():
@@ -77,11 +87,33 @@ class ProjectManager:
                 return True
             finally:
                 workbook.close()
-        except OSError:
+        except Exception:
+            # Locked (OSError) or unreadable (e.g. BadZipFile): leave the file alone.
+            logger.warning(
+                "Could not add a Tasks sheet to %s", self.workbook_path, exc_info=True
+            )
             return False
 
     def read_projects(self) -> list[str]:
+        """Return the workbook's projects, or the SQLite mirror if it is unreadable.
+
+        A 0-byte, truncated or sync-conflicted workbook must not stop startup.
+        On failure ``read_warning`` is set and the workbook is left untouched.
+        """
         self.ensure_workbook()
+        try:
+            projects = self._read_workbook_projects()
+        except Exception:
+            logger.exception(
+                "Project list %s could not be read; using projects stored in the database",
+                self.workbook_path,
+            )
+            self.read_warning = PROJECT_LIST_FALLBACK_WARNING
+            return sorted(self.database.list_projects(active_only=False), key=str.casefold)
+        self.read_warning = None
+        return projects
+
+    def _read_workbook_projects(self) -> list[str]:
         workbook = load_workbook(self.workbook_path, read_only=True, data_only=True)
         try:
             sheet = self._projects_sheet(workbook)
@@ -108,6 +140,16 @@ class ProjectManager:
         ignored. A workbook without a Tasks sheet simply returns an empty map.
         """
         self.ensure_workbook()
+        try:
+            return self._read_workbook_tasks()
+        except Exception:
+            logger.exception(
+                "Tasks could not be read from %s; continuing without tasks",
+                self.workbook_path,
+            )
+            return {}
+
+    def _read_workbook_tasks(self) -> dict[str, list[str]]:
         workbook = load_workbook(self.workbook_path, read_only=True, data_only=True)
         try:
             sheet = self._sheet_by_name(workbook, TASKS_SHEET)
@@ -139,7 +181,9 @@ class ProjectManager:
 
     def sync_to_database(self) -> list[str]:
         projects = self.read_projects()
-        self.database.synchronize_projects(projects)
+        if self.read_warning is None:
+            # Never rewrite the mirror from the mirror's own fallback copy.
+            self.database.synchronize_projects(projects)
         return projects
 
     def add_project(self, name: str) -> str:

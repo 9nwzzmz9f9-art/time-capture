@@ -40,6 +40,23 @@ class UiRedesignTests(unittest.TestCase):
         self.assertEqual(window.week_day_tiles[0].property("hasHours"), True)
         window.close()
 
+    def test_week_tiles_run_saturday_through_friday(self) -> None:
+        from PySide6.QtWidgets import QLabel
+
+        window = ControlWindow()
+        saturday = date(2026, 8, 15)
+        daily = {saturday + timedelta(days=i): float(i + 1) for i in range(7)}
+        window.update_state("idle", None, 30, 0, sum(daily.values()), daily)
+        window.show()
+        self.app.processEvents()
+        tiles = sorted(window.week_day_tiles.values(), key=lambda tile: tile.x())
+        names = [tile.findChild(QLabel, "DayName").text() for tile in tiles]
+        self.assertEqual(names, ["Sat", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri"])
+        hours = [tile.findChild(QLabel, "DayHours").text() for tile in tiles]
+        self.assertEqual(hours, [f"{i + 1:.1f} h" for i in range(7)])
+        self.assertEqual(window.week_value.text(), "28.0 h")
+        window.close()
+
 
     def test_main_window_end_day_button_tracks_state_and_emits_signal(self) -> None:
         window = ControlWindow()

@@ -60,6 +60,7 @@ class ReminderDialog(QDialog):
     skip_requested = Signal()
     skip_remaining_requested = Signal()
     add_project_requested = Signal()
+    navigate_requested = Signal(int)
     cancelled = Signal()
 
     def __init__(self, parent=None) -> None:
@@ -83,6 +84,9 @@ class ReminderDialog(QDialog):
         self._empty_notes_hint: QLabel | None = None
         self._note_history: dict[str, dict[str, list[str]]] = {}
         self._project_rows: dict[str, _ProjectRow] = {}
+        self._interval_id: int | None = None
+        self._queue_position: tuple[int, int] = (1, 1)
+        self._drafts: dict[int, dict] = {}
 
         root = QVBoxLayout(self)
         root.setContentsMargins(22, 20, 22, 18)
@@ -95,9 +99,31 @@ class ReminderDialog(QDialog):
         title = QLabel("What have you been working on?")
         title.setObjectName("Title")
         header_text.addWidget(title)
+        interval_row = QHBoxLayout()
+        interval_row.setSpacing(6)
         self.interval_label = QLabel("")
         self.interval_label.setObjectName("Subtitle")
-        header_text.addWidget(self.interval_label)
+        interval_row.addWidget(self.interval_label)
+        self.prev_button = QPushButton("‹")
+        self.prev_button.setObjectName("QueueNav")
+        self.prev_button.setToolTip("Previous pending")
+        self.prev_button.setAccessibleName("Previous pending")
+        self.prev_button.clicked.connect(lambda: self._navigate(-1))
+        self.position_label = QLabel("1 of 1")
+        self.position_label.setObjectName("Muted")
+        self.next_button = QPushButton("›")
+        self.next_button.setObjectName("QueueNav")
+        self.next_button.setToolTip("Next pending")
+        self.next_button.setAccessibleName("Next pending")
+        self.next_button.clicked.connect(lambda: self._navigate(1))
+        for button in (self.prev_button, self.next_button):
+            button.setFixedWidth(30)
+            button.setAutoDefault(False)
+        interval_row.addWidget(self.prev_button)
+        interval_row.addWidget(self.position_label)
+        interval_row.addWidget(self.next_button)
+        interval_row.addStretch(1)
+        header_text.addLayout(interval_row)
         header.addLayout(header_text, 1)
         self.queue_label = QLabel("1 interval to review")
         self.queue_label.setObjectName("QueuePill")
@@ -243,6 +269,7 @@ class ReminderDialog(QDialog):
         self._populate_projects([])
         self._rebuild_note_fields()
         self._update_save_state()
+        self._update_navigation_state()
 
     def prepare(
         self,
@@ -253,7 +280,12 @@ class ReminderDialog(QDialog):
         pending_count: int,
         note_history: dict | None = None,
         project_tasks: dict[str, list[str]] | None = None,
+        queue_position: tuple[int, int] = (1, 1),
+        interval_id: int | None = None,
     ) -> None:
+        # Keep whatever was entered for the interval being replaced.
+        self.save_draft()
+        self._interval_id = interval_id
         self._action_in_progress = False
         self._projects = projects
         self._last_context = self._normalize_last_context(last_context)
@@ -286,7 +318,10 @@ class ReminderDialog(QDialog):
         self._rebuild_note_fields()
         self.same_last_button.setEnabled(bool(last_context))
         self.update_pending_count(pending_count)
+        self.set_queue_position(queue_position)
         self._update_save_state()
+        if interval_id is not None and interval_id in self._drafts:
+            self.restore_draft(self._drafts[interval_id])
 
     @staticmethod
     def _normalize_last_context(
@@ -325,6 +360,63 @@ class ReminderDialog(QDialog):
             self.skip_remaining_button.setVisible(True)
         self.save_button.setText("Save")
 
+    def set_queue_position(self, queue_position: tuple[int, int]) -> None:
+        position, total = queue_position
+        self._queue_position = (max(1, position), max(1, total))
+        self.position_label.setText(f"{self._queue_position[0]} of {self._queue_position[1]}")
+        self._update_navigation_state()
+
+    def _update_navigation_state(self) -> None:
+        position, total = self._queue_position
+        idle = not self._action_in_progress
+        self.prev_button.setEnabled(idle and position > 1)
+        self.next_button.setEnabled(idle and position < total)
+
+    def _navigate(self, direction: int) -> None:
+        if self._action_in_progress:
+            return
+        self.navigate_requested.emit(direction)
+
+    def save_draft(self) -> None:
+        """Remember the form for the interval on screen, keyed by its id."""
+        if self._interval_id is None:
+            return
+        self._sync_note_values()
+        self._drafts[self._interval_id] = {
+            "projects": self.selected_projects(),
+            "tasks": dict(self._task_values),
+            "notes": dict(self._note_values),
+            "exclude": self.exclude_checkbox.isChecked(),
+            "exclude_minutes": self.exclude_minutes.value(),
+        }
+
+    def restore_draft(self, draft: dict) -> None:
+        self._task_values = dict(draft.get("tasks", {}))
+        self._note_values = dict(draft.get("notes", {}))
+        self._apply_checked_projects({name.casefold() for name in draft.get("projects", [])})
+        self._rebuild_note_fields()
+        self._update_selected_count()
+        self.exclude_checkbox.setChecked(
+            bool(draft.get("exclude")) and self.exclude_checkbox.isEnabled()
+        )
+        self.exclude_minutes.setValue(int(draft.get("exclude_minutes", self.exclude_minutes.value())))
+        self._update_exclusion_state(self.exclude_checkbox.isChecked())
+        self._update_save_state()
+
+    def discard_draft(self, interval_id: int | None) -> None:
+        if interval_id is None:
+            return
+        self._drafts.pop(interval_id, None)
+        if interval_id == self._interval_id:
+            # The form now belongs to a resolved interval; never re-save it.
+            self._interval_id = None
+
+    def retain_drafts(self, interval_ids) -> None:
+        """Drop drafts for intervals that are no longer pending."""
+        keep = set(interval_ids)
+        for interval_id in [key for key in self._drafts if key not in keep]:
+            del self._drafts[interval_id]
+
     def selected_projects(self) -> list[str]:
         return [
             project
@@ -356,14 +448,7 @@ class ReminderDialog(QDialog):
 
     def select_last_projects(self) -> None:
         self._sync_note_values()
-        targets = {item.casefold() for item in self._last_context}
-        for project, row in self._project_rows.items():
-            row.checkbox.blockSignals(True)
-            row.set_checked(project.casefold() in targets)
-            row.checkbox.blockSignals(False)
-            row.setProperty("selected", row.is_checked())
-            row.style().unpolish(row)
-            row.style().polish(row)
+        self._apply_checked_projects({item.casefold() for item in self._last_context})
 
         context_by_key = {
             project.casefold(): (task, note)
@@ -398,7 +483,13 @@ class ReminderDialog(QDialog):
             selected.add(select_name)
         self._projects = projects
         self._populate_projects(projects)
-        selected_keys = {name.casefold() for name in selected}
+        self._apply_checked_projects({name.casefold() for name in selected})
+        self._rebuild_note_fields()
+        self._update_selected_count()
+        self._update_save_state()
+
+    def _apply_checked_projects(self, selected_keys: set[str]) -> None:
+        """Check exactly the rows whose casefolded name is in ``selected_keys``."""
         for project, row in self._project_rows.items():
             row.checkbox.blockSignals(True)
             row.set_checked(project.casefold() in selected_keys)
@@ -406,9 +497,6 @@ class ReminderDialog(QDialog):
             row.setProperty("selected", row.is_checked())
             row.style().unpolish(row)
             row.style().polish(row)
-        self._rebuild_note_fields()
-        self._update_selected_count()
-        self._update_save_state()
 
     def _clear_layout(self, layout: QVBoxLayout | QHBoxLayout) -> None:
         while layout.count():
@@ -685,33 +773,37 @@ class ReminderDialog(QDialog):
         minutes = max(0.0, self._elapsed_minutes - self.excluded_minutes_value())
         self.worked_label.setText(f"{minutes:g} min to log")
 
+    def _begin_action(self, resolves_interval: bool) -> None:
+        self._action_in_progress = True
+        self._update_navigation_state()
+        if resolves_interval:
+            self.discard_draft(self._interval_id)
+
     def _save(self) -> None:
         projects = self.selected_projects()
         if not projects or not self._tasks_complete():
             return
-        self._action_in_progress = True
-        self.save_requested.emit(
-            projects, self.notes_by_project(), self.excluded_minutes_value()
-        )
+        notes = self.notes_by_project()
+        self._begin_action(resolves_interval=True)
+        self.save_requested.emit(projects, notes, self.excluded_minutes_value())
 
     def _save_and_end_day(self) -> None:
         projects = self.selected_projects()
         if not projects or not self._tasks_complete():
             return
-        self._action_in_progress = True
-        self.save_and_end_day_requested.emit(
-            projects, self.notes_by_project(), self.excluded_minutes_value()
-        )
+        notes = self.notes_by_project()
+        self._begin_action(resolves_interval=True)
+        self.save_and_end_day_requested.emit(projects, notes, self.excluded_minutes_value())
 
     def _skip(self) -> None:
-        self._action_in_progress = True
+        self._begin_action(resolves_interval=True)
         self.skip_requested.emit()
 
     def _skip_remaining(self) -> None:
         self.skip_remaining_requested.emit()
 
     def _cancel(self) -> None:
-        self._action_in_progress = True
+        self._begin_action(resolves_interval=False)
         self.cancelled.emit()
 
     def closeEvent(self, event) -> None:

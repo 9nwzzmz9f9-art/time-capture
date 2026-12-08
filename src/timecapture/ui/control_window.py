@@ -32,6 +32,7 @@ class ControlWindow(QMainWindow):
     export_requested = Signal()
     export_week_requested = Signal()
     summary_requested = Signal()
+    edit_entries_requested = Signal()
 
     def __init__(self) -> None:
         super().__init__()
@@ -163,22 +164,34 @@ class ControlWindow(QMainWindow):
         week_title.setObjectName("SectionTitle")
         self.week_value = QLabel("0.0 h")
         self.week_value.setObjectName("WeekTotal")
+        self.edit_entries_button = QPushButton("Edit entries…")
+        self.edit_entries_button.setObjectName("Tertiary")
+        self.edit_entries_button.setToolTip(
+            "Correct the project, task or notes of logged time, or delete an entry."
+        )
+        self.edit_entries_button.clicked.connect(self.edit_entries_requested.emit)
         week_header.addWidget(week_title)
+        week_header.addWidget(self.edit_entries_button)
         week_header.addStretch()
         week_header.addWidget(self.week_value)
         week_layout.addLayout(week_header)
 
         tiles = QHBoxLayout()
-        tiles.setSpacing(6)
+        tiles.setSpacing(4)
+        # Tiles follow the Saturday-Friday work week but stay keyed by
+        # date.weekday() (Mon=0 ... Sun=6) so lookups are order-independent.
         self.week_day_values: dict[int, QLabel] = {}
         self.week_day_tiles: dict[int, QFrame] = {}
-        for weekday, day_name in [(0, "Mon"), (1, "Tue"), (2, "Wed"), (3, "Thu"), (4, "Fri")]:
+        for weekday, day_name in (
+            (5, "Sat"), (6, "Sun"), (0, "Mon"), (1, "Tue"),
+            (2, "Wed"), (3, "Thu"), (4, "Fri"),
+        ):
             tile = QFrame()
             tile.setObjectName("DayTile")
             tile.setProperty("hasHours", False)
             tile.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
             tile_layout = QVBoxLayout(tile)
-            tile_layout.setContentsMargins(5, 7, 5, 7)
+            tile_layout.setContentsMargins(2, 7, 2, 7)
             tile_layout.setSpacing(2)
             day = QLabel(day_name)
             day.setObjectName("DayName")

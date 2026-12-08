@@ -1,9 +1,9 @@
 from __future__ import annotations
 
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from typing import Callable
 
-from PySide6.QtCore import QDate, QTime, Qt, QTimer, Signal
+from PySide6.QtCore import QDate, QSize, QTime, Qt, QTimer, Signal
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QComboBox,
@@ -24,23 +24,43 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..manual_defaults import default_times, last_hour_times, start_of_day_times
+from .layout_util import available_screen_size, fit_dialog_size
 from .scrolling import ScrollSafeComboBox, WorkFirstProjectList
+
+
+def _now() -> datetime:
+    """Current local time rounded down to five minutes (patchable in tests)."""
+    now = datetime.now().astimezone().replace(second=0, microsecond=0)
+    return now.replace(minute=now.minute - (now.minute % 5))
 
 
 class ManualEntryDialog(QDialog):
     add_project_requested = Signal()
+
+    PREFERRED_SIZE = QSize(640, 700)
+    MINIMUM_SIZE = QSize(480, 400)
 
     def __init__(
         self,
         projects: list[str],
         note_history_provider: Callable[[date], dict] | None = None,
         project_tasks: dict[str, list[str]] | None = None,
+        last_end_provider: Callable[[date], datetime | None] | None = None,
+        workday_start: time = time(9, 0),
         parent=None,
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle("Add Time")
-        self.setMinimumSize(540, 500)
-        self.resize(640, 700)
+        # Fit the screen it opens on; the body scrolls and the action
+        # buttons stay outside the scroll area, so they remain visible.
+        self.setMinimumSize(self.MINIMUM_SIZE)
+        available = available_screen_size(self, parent)
+        self.resize(
+            fit_dialog_size(self.PREFERRED_SIZE, self.MINIMUM_SIZE, available)
+            if available is not None
+            else self.PREFERRED_SIZE
+        )
         self.setWindowFlag(Qt.WindowType.WindowContextHelpButtonHint, False)
         self._projects = list(projects)
         self._project_tasks = dict(project_tasks or {})
@@ -50,6 +70,11 @@ class ManualEntryDialog(QDialog):
         self._note_edits: dict[str, QComboBox] = {}
         self._note_history_provider = note_history_provider
         self._note_history: dict[str, dict[str, list[str]]] = {}
+        self._last_end_provider = last_end_provider
+        self._workday_start = workday_start
+        # Once the user edits Start or End, date changes stop re-defaulting.
+        self._times_edited = False
+        self._applying_defaults = False
 
         root = QVBoxLayout(self)
         root.setContentsMargins(22, 20, 22, 20)
@@ -70,30 +95,33 @@ class ManualEntryDialog(QDialog):
         form.setHorizontalSpacing(16)
         form.setVerticalSpacing(8)
 
-        now = datetime.now().astimezone().replace(second=0, microsecond=0)
-        rounded_minute = now.minute - (now.minute % 5)
-        end_default = now.replace(minute=rounded_minute)
-        start_default = end_default - timedelta(hours=1)
-        if start_default.date() != end_default.date():
-            start_default = end_default.replace(hour=0, minute=0)
+        today = _now().date()
 
         self.date_edit = QDateEdit()
         self.date_edit.setCalendarPopup(True)
         self.date_edit.setDisplayFormat("M/d/yyyy")
-        self.date_edit.setDate(QDate(end_default.year, end_default.month, end_default.day))
+        self.date_edit.setDate(QDate(today.year, today.month, today.day))
         self.date_edit.dateChanged.connect(self._date_changed)
         form.addRow("Date", self.date_edit)
 
         self.start_edit = QTimeEdit()
         self.start_edit.setDisplayFormat("h:mm AP")
-        self.start_edit.setTime(QTime(start_default.hour, start_default.minute))
-        form.addRow("Start", self.start_edit)
+        self.start_of_day_button = QPushButton("Start of day")
+        self.start_of_day_button.setObjectName("Chip")
+        self.start_of_day_button.clicked.connect(self._apply_start_of_day)
+        form.addRow("Start", self._time_row(self.start_edit, self.start_of_day_button))
 
         self.end_edit = QTimeEdit()
         self.end_edit.setDisplayFormat("h:mm AP")
-        self.end_edit.setTime(QTime(end_default.hour, end_default.minute))
-        form.addRow("End", self.end_edit)
+        self.last_hour_button = QPushButton("Last hour")
+        self.last_hour_button.setObjectName("Chip")
+        self.last_hour_button.clicked.connect(self._apply_last_hour)
+        form.addRow("End", self._time_row(self.end_edit, self.last_hour_button))
         root.addLayout(form)
+
+        self._apply_default_times(today)
+        self.start_edit.timeChanged.connect(self._time_edited)
+        self.end_edit.timeChanged.connect(self._time_edited)
 
         self.error_label = QLabel("")
         self.error_label.setStyleSheet("color: #b42318;")
@@ -275,9 +303,59 @@ class ManualEntryDialog(QDialog):
             self.body_scroll.ensureWidgetVisible(field, 0, 24)
 
     def _date_changed(self, _selected_date=None) -> None:
+        if not self._times_edited:
+            self._apply_default_times(self.date_edit.date().toPython())
         self._sync_note_values()
         self._refresh_note_history()
         self._rebuild_note_fields()
+
+    def _apply_default_times(self, selected_date: date) -> None:
+        last_end = None
+        if self._last_end_provider is not None:
+            last_end = self._last_end_provider(selected_date)
+        if last_end is not None and (last_end.second or last_end.microsecond):
+            # The time fields show minutes only; round up so the new block
+            # never overlaps the logged one by a few seconds.
+            last_end = last_end.replace(second=0, microsecond=0) + timedelta(minutes=1)
+        start, end = default_times(
+            selected_date, _now(), last_end, workday_start=self._workday_start
+        )
+        self._applying_defaults = True
+        try:
+            self.start_edit.setTime(QTime(start.hour, start.minute))
+            self.end_edit.setTime(QTime(end.hour, end.minute))
+        finally:
+            self._applying_defaults = False
+
+    @staticmethod
+    def _time_row(edit: QTimeEdit, preset: QPushButton) -> QHBoxLayout:
+        row = QHBoxLayout()
+        row.setSpacing(8)
+        row.addWidget(edit, stretch=1)
+        row.addWidget(preset)
+        return row
+
+    def _apply_start_of_day(self) -> None:
+        selected_date = self.date_edit.date().toPython()
+        self._apply_preset(*start_of_day_times(selected_date, _now(), self._workday_start))
+
+    def _apply_last_hour(self) -> None:
+        start, end = last_hour_times(_now())
+        # "Last hour" means right now, so it also moves the date to today.
+        self._times_edited = True
+        self.date_edit.setDate(QDate(end.year, end.month, end.day))
+        self._apply_preset(start, end)
+
+    def _apply_preset(self, start: datetime, end: datetime) -> None:
+        # A preset counts as the user's choice: date changes keep these times.
+        self._times_edited = True
+        self.start_edit.setTime(QTime(start.hour, start.minute))
+        self.end_edit.setTime(QTime(end.hour, end.minute))
+        self.error_label.hide()
+
+    def _time_edited(self, _time=None) -> None:
+        if not self._applying_defaults:
+            self._times_edited = True
 
     def _refresh_note_history(self) -> None:
         if self._note_history_provider is None:

@@ -46,7 +46,7 @@ but saved worked hours remain correct.
 - A manual **End Day** button on the main window stops capture immediately and leaves any current partial interval in Pending Review.
 - **Skip Remaining** clears a backlog of pending intervals in one action.
 - Pause / resume support.
-- Current Monday-Friday hours shown by day and as a weekly total.
+- Current Saturday-Friday work week hours shown by day and as a weekly total.
 - Full-history Excel master export.
 - Filtered exports by common date ranges or custom range.
 - Deterministic Date -> Project -> Task -> Note consolidation with daily and detailed/audit views.
@@ -125,6 +125,18 @@ The Add Time form has one scrolling work area, so selecting a task does not sque
 
 Use **Add Time** from the main window or tray menu to backfill work that occurred while the app was paused or not running. Manual entries use the same activity ledger, support multiple projects with separate task selections and notes, and are included in weekly totals, summaries, and exports. The app warns before saving time that overlaps logged activity or a pending capture interval. Manual entry never starts, stops, pauses, resumes, or shifts the fixed capture timeline.
 
+## Edit Entries
+
+To correct a logged entry, open **Edit Entries…** from the tray menu or **Edit entries…** on the main window, select the entry, and choose **Edit…** to change its project, task or notes. Times cannot be edited; **Delete…** the entry and enter it again. Deleting an entry that came from a capture interval deletes every entry for that interval and returns it to Pending review.
+
+## Computer was asleep
+
+If the computer sleeps while the day is running, Time Capture shows **Computer was asleep** on wake when pending intervals fall entirely inside the sleep window. **Skip them** marks those intervals skipped; **Keep them** leaves them pending for review.
+
+## Start with Windows
+
+Turn on **Start with Windows** in Settings. Source runs start through a hidden `start_timecapture.vbs` launcher (no console window); the packaged build starts the exe with `--minimized`.
+
 ## Deterministic weekly summaries
 
 Time Capture resolves blank notes only when the same Project + Task was present in the immediately preceding contiguous interval. Projects without configured tasks retain the original project-only continuation behavior. It then groups the effective data by Date -> Project -> Task -> Note, totals the allocated minutes, and merges directly contiguous time ranges for audit. The raw activity rows are never rewritten.
@@ -133,13 +145,13 @@ Use **Weekly Summary** for an in-app Daily Summary or Detailed / Audit view, wit
 
 ## Weekly automation export
 
-**Export This Week** creates a Monday-through-Friday file using a predictable filename:
+The work week runs Saturday through Friday. **Export This Week** creates a Saturday-through-Friday file using a predictable filename:
 
 ```text
-TimeCapture_Week_2026-08-10_to_2026-08-14.xlsx
+TimeCapture_Week_2026-08-15_to_2026-08-21.xlsx
 ```
 
-When **Automatically export the current workweek when Friday ends** is enabled, a Friday **Save & End Day** creates the weekly export after all older pending intervals are resolved. The export folder can be pointed at a locally synchronized OneDrive folder for downstream Power Automate / Copilot workflows.
+When the weekly auto-export setting is enabled, a Friday **Save & End Day** creates the weekly export after all older pending intervals are resolved. If Friday was never ended, ending the day on Saturday or Sunday exports the week that just finished. The export folder can be pointed at a locally synchronized OneDrive folder for downstream Power Automate / Copilot workflows.
 
 The **Consolidated Summary** columns are `Project | Task | Hours | Note | Time Ranges`. Each day has a prominent total header; each project has a shaded total header; named tasks have subtotal rows; and note-level rows retain exact-note totals plus merged/non-contiguous audit ranges. The **Raw Data** sheet is unchanged.
 

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import Signal
+from PySide6.QtCore import QTime, Signal
 from PySide6.QtWidgets import (
     QCheckBox,
     QDialog,
@@ -13,8 +13,11 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QPushButton,
     QSpinBox,
+    QTimeEdit,
     QVBoxLayout,
 )
+
+from ..config import parse_workday_start
 
 
 class SettingsDialog(QDialog):
@@ -44,6 +47,11 @@ class SettingsDialog(QDialog):
         self.interval.setValue(int(settings["reminder_interval_minutes"]))
         form.addRow("Reminder interval", self.interval)
 
+        workday_start = parse_workday_start(settings.get("workday_start"))
+        self.workday_start = QTimeEdit(QTime(workday_start.hour, workday_start.minute))
+        self.workday_start.setDisplayFormat("h:mm AP")
+        form.addRow("Workday starts", self.workday_start)
+
         self.start_windows = QCheckBox("Start Time Capture when I sign in")
         self.start_windows.setChecked(bool(settings["start_with_windows"]))
         form.addRow("Start with Windows", self.start_windows)
@@ -53,7 +61,8 @@ class SettingsDialog(QDialog):
         form.addRow("Launch minimized", self.launch_minimized)
 
         self.weekly_friday_export = QCheckBox(
-            "Automatically export the current workweek when Friday ends"
+            "Automatically export the week (Sat–Fri) when Friday ends "
+            "(or on Saturday/Sunday if Friday was not ended)"
         )
         self.weekly_friday_export.setChecked(
             bool(settings.get("auto_export_weekly_on_friday", True))
@@ -129,6 +138,7 @@ class SettingsDialog(QDialog):
     def _submit(self) -> None:
         changes = {
             "reminder_interval_minutes": self.interval.value(),
+            "workday_start": self.workday_start.time().toString("HH:mm"),
             "start_with_windows": self.start_windows.isChecked(),
             "launch_minimized": self.launch_minimized.isChecked(),
             "auto_export_weekly_on_friday": self.weekly_friday_export.isChecked(),

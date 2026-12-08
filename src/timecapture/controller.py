@@ -4,6 +4,7 @@ import logging
 import os
 from datetime import date, datetime, timedelta
 from pathlib import Path
+from typing import Callable
 
 from PySide6.QtCore import QObject, QTimer, Signal
 from PySide6.QtGui import QAction
@@ -15,22 +16,30 @@ from PySide6.QtWidgets import (
     QSystemTrayIcon,
 )
 
-from timecapture.config import ConfigManager
+from timecapture.config import ConfigManager, parse_workday_start
 from timecapture.consolidation import ActivityConsolidator
 from timecapture.database import DatabaseManager
-from timecapture.exporter import ExcelExporter
+from timecapture.exporter import ExcelExporter, week_period_label, week_to_auto_export
 from timecapture.exclusion import allocate_minutes, worked_minutes
 from timecapture.interruption import InterruptionGuard
 from timecapture.manual_entry import ManualEntryManager, TimeOverlap
 from timecapture.models import ActivityInput
 from timecapture.notification_behavior import should_open_reminder_on_notification_click
 from timecapture.paths import AppPaths
+from timecapture.pending_queue import interval_by_id, next_pending_id, queue_position
 from timecapture.projects import ProjectManager
 from timecapture.reminder import ReminderScheduler
+from timecapture.sleep_detect import (
+    HEARTBEAT_SECONDS,
+    intervals_inside,
+    is_sleep_gap,
+    sleep_summary,
+)
 from timecapture.startup import set_start_with_windows
-from timecapture.timeline import FixedIntervalTimeline, TimeInterval
+from timecapture.timeline import FixedIntervalTimeline, TimeInterval, recovery_interval
 from timecapture.ui.add_project_dialog import AddProjectDialog
 from timecapture.ui.control_window import ControlWindow
+from timecapture.ui.entries_dialog import EntriesDialog
 from timecapture.ui.export_dialog import ExportDialog
 from timecapture.ui.manual_entry_dialog import ManualEntryDialog
 from timecapture.ui.reminder_dialog import ReminderDialog
@@ -40,6 +49,8 @@ from timecapture.ui.styles import apply_theme, make_app_icon
 
 
 MIN_PARTIAL_INTERVAL_MINUTES = 0.1
+CAPTURE_RETRY_SECONDS = 60
+STARTUP_WARNING_DELAY_MS = 5000
 
 
 class TimeCaptureController(QObject):
@@ -62,11 +73,13 @@ class TimeCaptureController(QObject):
             int(self.config.get("reminder_interval_minutes"))
         )
         self._exiting = False
+        self._capture_failure_reported = False
         self._displayed_interval_id: int | None = None
         self._reminder_dialog: ReminderDialog | None = None
         self._add_project_dialog: AddProjectDialog | None = None
         self._settings_dialog: SettingsDialog | None = None
         self._manual_entry_dialog: ManualEntryDialog | None = None
+        self._entries_dialog: EntriesDialog | None = None
 
         self.database = DatabaseManager(config.database_path)
         self.projects = ProjectManager(config.project_list_path, self.database)
@@ -74,6 +87,12 @@ class TimeCaptureController(QObject):
         self.projects.ensure_tasks_sheet()
         self.project_names = self.projects.sync_to_database()
         self.project_tasks = self.projects.read_tasks()
+        # Non-fatal problems found while loading; shown once from launch().
+        self._startup_warnings = [
+            warning
+            for warning in (config.load_warning, self.projects.read_warning)
+            if warning
+        ]
         self.exporter = ExcelExporter(self.database, config.export_path)
         self.consolidator = ActivityConsolidator(self.database)
         self.manual_entries = ManualEntryManager(self.database)
@@ -86,6 +105,14 @@ class TimeCaptureController(QObject):
         self._prompt_timer = QTimer(self)
         self._prompt_timer.setSingleShot(True)
         self._prompt_timer.timeout.connect(self._attempt_show_pending)
+
+        # Wall-clock heartbeat: a beat that arrives far too late means the
+        # process was suspended (sleep/hibernate) while the clock kept running.
+        self._heartbeat = QTimer(self)
+        self._heartbeat.setInterval(HEARTBEAT_SECONDS * 1000)
+        self._heartbeat.timeout.connect(self._on_heartbeat)
+        self._last_heartbeat: datetime | None = None
+        self._sleep_prompt_open = False
 
         apply_theme(self.app, str(self.config.get("theme")))
         self.icon = make_app_icon()
@@ -104,6 +131,7 @@ class TimeCaptureController(QObject):
         self.control_window.export_requested.connect(self.show_export_dialog)
         self.control_window.export_week_requested.connect(self.export_this_week)
         self.control_window.summary_requested.connect(self.show_weekly_summary)
+        self.control_window.edit_entries_requested.connect(self.show_entries)
 
         self.tray = QSystemTrayIcon(self.icon, self.app)
         self.tray.setToolTip("Time Capture — Idle")
@@ -117,6 +145,7 @@ class TimeCaptureController(QObject):
         minimized = force_minimized or bool(self.config.get("launch_minimized"))
         if not minimized:
             self.show_control_window()
+        recovery_message = self._recover_interrupted_session()
         pending = self.database.pending_interval_count()
         self.logger.info(
             "Application ready. Database=%s ProjectList=%s Export=%s Pending=%s",
@@ -125,12 +154,82 @@ class TimeCaptureController(QObject):
             self.config.export_path,
             pending,
         )
-        if pending:
+        if recovery_message is not None:
+            self._notify("Time Capture", recovery_message)
+        elif pending:
             self._notify(
                 "Time Capture",
                 f"{pending} interval{'s' if pending != 1 else ''} still need review.",
             )
+        if self._startup_warnings:
+            for warning in self._startup_warnings:
+                self.logger.warning("Startup warning: %s", warning)
+            # Let an earlier launch notification stay readable before this one.
+            delay = STARTUP_WARNING_DELAY_MS if recovery_message or pending else 0
+            QTimer.singleShot(delay, self._show_startup_warnings)
         QTimer.singleShot(0, self._attempt_deferred_weekly_export)
+        self._start_heartbeat()
+
+    def _show_startup_warnings(self) -> None:
+        self._notify(
+            "Time Capture",
+            "\n".join(self._startup_warnings),
+            QSystemTrayIcon.MessageIcon.Warning,
+        )
+
+    def _recover_interrupted_session(self) -> str | None:
+        """Restore at most the one block in progress when the app last stopped uncleanly.
+
+        Returns the notification text, or None when the previous run ended cleanly.
+        The app is left paused; nothing is auto-skipped or auto-resumed.
+        """
+        try:
+            state, active_start = self.database.get_session_state()
+        except Exception:
+            self.logger.exception("Unable to read persisted session state")
+            return None
+        if state != "running":
+            return None
+
+        now = datetime.now().astimezone()
+        interval = None
+        if active_start is not None:
+            interval = recovery_interval(
+                active_start, now, int(self.config.get("reminder_interval_minutes"))
+            )
+        if interval is not None and self.database.has_capture_interval_starting_at(
+            interval.start_time
+        ):
+            # The block was already queued before the process stopped.
+            interval = None
+        if interval is not None:
+            self.database.create_capture_interval(interval.start_time, interval.end_time)
+            self.logger.info(
+                "Recovered interrupted block %s to %s", interval.start_time, interval.end_time
+            )
+        else:
+            self.logger.info(
+                "Previous session was interrupted (block start=%s); nothing to recover",
+                active_start,
+            )
+
+        self.state = "paused"
+        self._persist_session_state()
+        self._update_ui()
+
+        if active_start is not None:
+            message = (
+                "Time Capture was interrupted during the block that began at "
+                f"{self._format_clock(active_start, now)}."
+            )
+        else:
+            message = "Time Capture was interrupted while capturing."
+        if interval is not None:
+            message += (
+                f" The block {self._format_span(interval.start_time, interval.end_time)} "
+                "was added for review — skip it if you were not working."
+            )
+        return message + " Press Resume to start capturing again."
 
     def _build_tray_menu(self) -> None:
         menu = QMenu()
@@ -147,10 +246,13 @@ class TimeCaptureController(QObject):
         self.resume_action.triggered.connect(self.resume)
         self.review_action = QAction("Review Pending", self)
         self.review_action.triggered.connect(self.review_pending)
+        self.edit_entries_action = QAction("Edit Entries…", self)
+        self.edit_entries_action.triggered.connect(self.show_entries)
         menu.addAction(self.start_action)
         menu.addAction(self.pause_action)
         menu.addAction(self.resume_action)
         menu.addAction(self.review_action)
+        menu.addAction(self.edit_entries_action)
         menu.addSeparator()
 
         add_project = QAction("Add Project", self)
@@ -195,6 +297,8 @@ class TimeCaptureController(QObject):
         self.timeline.start(datetime.now().astimezone())
         assert self.timeline.next_boundary is not None
         self.scheduler.schedule_at(self.timeline.next_boundary)
+        self._persist_session_state()
+        self._start_heartbeat()
         self._close_reminder()
         self._notify(
             "Day started",
@@ -213,6 +317,7 @@ class TimeCaptureController(QObject):
         partial = self.timeline.pause(now)
         self._queue_partial(partial, "pause")
         self.state = "paused"
+        self._persist_session_state()
         self.scheduler.stop()
         self._prompt_timer.stop()
         self._close_reminder()
@@ -234,6 +339,8 @@ class TimeCaptureController(QObject):
         self.timeline.start(datetime.now().astimezone())
         assert self.timeline.next_boundary is not None
         self.scheduler.schedule_at(self.timeline.next_boundary)
+        self._persist_session_state()
+        self._start_heartbeat()
         self._notify("Resumed", "A new fixed capture interval has started.")
         self.logger.info("Capture resumed; next boundary=%s", self.timeline.next_boundary)
         self._update_ui()
@@ -248,11 +355,12 @@ class TimeCaptureController(QObject):
         self, queue_current_partial: bool, skip_pending: bool = False
     ) -> None:
         ended_at = datetime.now().astimezone()
+        queued_partial: TimeInterval | None = None
         if self.state == "running":
             self._capture_due_intervals(ended_at)
             partial = self.timeline.stop(ended_at)
             if queue_current_partial:
-                self._queue_partial(partial, "end day")
+                queued_partial = self._queue_partial(partial, "end day")
             elif partial is not None:
                 self.logger.info(
                     "Discarded active partial interval after Save & End Day: %s to %s",
@@ -263,6 +371,7 @@ class TimeCaptureController(QObject):
             skipped = self.database.skip_all_pending_intervals()
             self.logger.info("Bulk skipped %s pending intervals while ending day", skipped)
         self.state = "idle"
+        self._persist_session_state()
         self.scheduler.stop()
         self._prompt_timer.stop()
         self._close_reminder()
@@ -274,22 +383,31 @@ class TimeCaptureController(QObject):
             if pending == 0
             else f"{pending} interval{'s' if pending != 1 else ''} remain pending review."
         )
+        if queued_partial is not None:
+            minutes = max(1, round(queued_partial.duration_minutes))
+            pending_text = (
+                f"The last {minutes} minute{'s' if minutes != 1 else ''} "
+                f"({self._format_span(queued_partial.start_time, queued_partial.end_time)}) "
+                f"were added for review. {pending_text}"
+            )
 
         weekly_text = ""
-        if (
-            ended_at.date().weekday() == 4
-            and bool(self.config.get("auto_export_weekly_on_friday", True))
+        # The Saturday-Friday week ends on Friday, which writes the weekly
+        # file. Ending a day on Saturday or Sunday (re)writes the week that
+        # just finished, so it is exported even if Friday was never ended.
+        week_start = week_to_auto_export(ended_at.date())
+        if week_start is not None and bool(
+            self.config.get("auto_export_weekly_on_friday", True)
         ):
-            monday, _ = self.exporter.workweek_range(ended_at.date())
             if pending == 0:
-                if self._export_week_for_start(monday, silent=True):
+                if self._export_week_for_start(week_start, silent=True):
                     self._clear_deferred_weekly_export()
                     weekly_text = " Weekly export created."
                 else:
-                    self._mark_deferred_weekly_export(monday)
+                    self._mark_deferred_weekly_export(week_start)
                     weekly_text = " Weekly export is pending because the file could not be written."
             else:
-                self._mark_deferred_weekly_export(monday)
+                self._mark_deferred_weekly_export(week_start)
                 weekly_text = " Weekly export will be created after pending intervals are reviewed."
 
         if export_ok:
@@ -315,33 +433,160 @@ class TimeCaptureController(QObject):
         now = datetime.now().astimezone()
         if scheduled_due is not None and now < scheduled_due:
             now = scheduled_due
-        created = self._capture_due_intervals(now)
-        if self.timeline.next_boundary is not None:
-            self.scheduler.schedule_at(self.timeline.next_boundary)
+        created = 0
+        save_failed = False
+        try:
+            created = self._capture_due_intervals(now)
+            self._capture_failure_reported = False
+        except Exception:
+            # The timeline was not advanced, so the same intervals are retried.
+            save_failed = True
+            self.logger.exception(
+                "Could not save due capture intervals; retrying in %s seconds",
+                CAPTURE_RETRY_SECONDS,
+            )
+            if not self._capture_failure_reported:
+                self._capture_failure_reported = True
+                self._notify(
+                    "Time Capture",
+                    "Could not save this interval — retrying",
+                    QSystemTrayIcon.MessageIcon.Warning,
+                )
+        finally:
+            # Always re-arm the timer so a failure can never silently stop the clock.
+            if self.state == "running":
+                if save_failed or self.timeline.next_boundary is None:
+                    self.scheduler.schedule_at(
+                        datetime.now().astimezone()
+                        + timedelta(seconds=CAPTURE_RETRY_SECONDS)
+                    )
+                else:
+                    self.scheduler.schedule_at(self.timeline.next_boundary)
         self._update_ui()
         if created or self.database.pending_interval_count():
             self._attempt_show_pending()
 
     def _capture_due_intervals(self, now: datetime) -> int:
-        intervals = self.timeline.close_due(now)
+        """Store every interval due at ``now``; the clock advances only after the write succeeds."""
+        intervals, new_boundary = self.timeline.preview_due(now)
+        if not intervals:
+            return 0
+        self.database.create_capture_intervals(intervals)
+        self.timeline.commit_boundary(new_boundary)
+        self._persist_session_state()
         for interval in intervals:
-            self.database.create_capture_interval(
-                interval.start_time, interval.end_time
-            )
             self.logger.info(
                 "Queued scheduled interval %s to %s",
                 interval.start_time,
                 interval.end_time,
             )
-        if intervals and self._reminder_dialog is not None and self._reminder_dialog.isVisible():
-            self._reminder_dialog.update_pending_count(
-                self.database.pending_interval_count()
-            )
+        if self._reminder_dialog is not None and self._reminder_dialog.isVisible():
+            self._refresh_reminder_queue()
         return len(intervals)
 
-    def _queue_partial(self, interval: TimeInterval | None, reason: str) -> None:
-        if interval is None or interval.duration_minutes < MIN_PARTIAL_INTERVAL_MINUTES:
+    def _start_heartbeat(self) -> None:
+        """Start the sleep-detection heartbeat unless it is already running.
+
+        The first beat after a (re)start has nothing to compare against, so
+        time spent with the heartbeat stopped is never mistaken for sleep.
+        """
+        if self._heartbeat.isActive():
             return
+        self._last_heartbeat = None
+        self._heartbeat.start()
+
+    def _on_heartbeat(self) -> None:
+        now = datetime.now().astimezone()
+        previous = self._last_heartbeat
+        # Record the beat before any prompt: the modal runs a nested event
+        # loop, and later beats must measure from here, not from before sleep.
+        self._last_heartbeat = now
+        if previous is None or self._sleep_prompt_open:
+            return
+        try:
+            self._handle_sleep_gap(previous, now)
+        except Exception:
+            self.logger.exception("Unable to handle the gap after %s", previous)
+
+    def _handle_sleep_gap(
+        self,
+        start: datetime,
+        now: datetime,
+        ask: Callable[[], bool] | None = None,
+    ) -> int:
+        """Offer to skip the pending intervals that fall entirely inside a sleep gap.
+
+        ``ask()`` returns True to skip them (the default shows a modal). Nothing
+        is skipped without it. Returns the number of intervals skipped.
+        """
+        if not is_sleep_gap(start, now):
+            return 0
+        self.logger.info("Heartbeat gap detected: %s to %s", start, now)
+        if self.state != "running":
+            return 0
+        # Record the boundaries that passed while asleep, as a late reminder would.
+        if self._capture_due_intervals(now) and self.timeline.next_boundary is not None:
+            self.scheduler.schedule_at(self.timeline.next_boundary)
+        # Stored times are whole seconds; compare at the same precision.
+        window_start = start.replace(microsecond=0)
+        asleep = intervals_inside(
+            self.database.list_capture_intervals(status="pending"), window_start, now
+        )
+        if not asleep:
+            self._update_ui()
+            return 0
+
+        if ask is None:
+            ask = lambda: self._ask_skip_sleep_intervals(start, now, len(asleep))
+        self._sleep_prompt_open = True
+        try:
+            skip = ask()
+        finally:
+            self._sleep_prompt_open = False
+        if not skip:
+            self.logger.info(
+                "Kept %s interval(s) from the sleep gap for review", len(asleep)
+            )
+            self._update_ui()
+            self._attempt_show_pending()
+            return 0
+
+        ids = [interval.id for interval in asleep]
+        skipped = self.database.skip_capture_intervals(ids)
+        self.logger.info(
+            "Skipped %s interval(s) inside the sleep gap %s to %s", skipped, start, now
+        )
+        if self._displayed_interval_id in ids:
+            self._advance_pending_queue()
+        else:
+            self._update_ui()
+            self._attempt_show_pending()
+        return skipped
+
+    def _ask_skip_sleep_intervals(
+        self, start: datetime, now: datetime, count: int
+    ) -> bool:
+        message = QMessageBox(self.control_window)
+        message.setWindowIcon(self.icon)
+        message.setIcon(QMessageBox.Icon.Question)
+        message.setWindowTitle("Computer was asleep")
+        message.setText(sleep_summary(start, now))
+        message.setInformativeText(
+            f"{count} interval(s) fall inside that window. "
+            "Skip them if you weren't working."
+        )
+        skip_button = message.addButton("Skip them", QMessageBox.ButtonRole.AcceptRole)
+        keep_button = message.addButton("Keep them", QMessageBox.ButtonRole.RejectRole)
+        message.setDefaultButton(skip_button)
+        message.setEscapeButton(keep_button)
+        message.exec()
+        return message.clickedButton() == skip_button
+
+    def _queue_partial(
+        self, interval: TimeInterval | None, reason: str
+    ) -> TimeInterval | None:
+        if interval is None or interval.duration_minutes < MIN_PARTIAL_INTERVAL_MINUTES:
+            return None
         self.database.create_capture_interval(interval.start_time, interval.end_time)
         self.logger.info(
             "Queued partial interval for %s: %s to %s",
@@ -349,6 +594,15 @@ class TimeCaptureController(QObject):
             interval.start_time,
             interval.end_time,
         )
+        return interval
+
+    def _persist_session_state(self) -> None:
+        """Record running/paused/idle and the current block start for crash recovery."""
+        active_start = self.timeline.active_start if self.state == "running" else None
+        try:
+            self.database.set_session_state(self.state, active_start)
+        except Exception:
+            self.logger.exception("Unable to persist session state=%s", self.state)
 
     def _attempt_show_pending(self, force: bool = False) -> None:
         pending = self.database.pending_interval_count()
@@ -356,7 +610,7 @@ class TimeCaptureController(QObject):
             self._update_ui()
             return
         if self._reminder_dialog is not None and self._reminder_dialog.isVisible():
-            self._reminder_dialog.update_pending_count(pending)
+            self._refresh_reminder_queue()
             return
         if not force and self.state != "running":
             return
@@ -375,10 +629,11 @@ class TimeCaptureController(QObject):
         self._attempt_show_pending(force=True)
 
     def show_reminder(self) -> None:
-        interval = self.database.oldest_pending_interval()
-        if interval is None:
+        pending = self.database.list_capture_intervals(status="pending")
+        if not pending:
             self._update_ui()
             return
+        interval = pending[0]
         if self._reminder_dialog is None:
             dialog = ReminderDialog()
             dialog.setWindowIcon(self.icon)
@@ -389,21 +644,12 @@ class TimeCaptureController(QObject):
             dialog.add_project_requested.connect(
                 lambda: self.show_add_project(parent=dialog)
             )
+            dialog.navigate_requested.connect(self._navigate_pending)
             dialog.cancelled.connect(self._cancel_reminder)
             self._reminder_dialog = dialog
 
         self._prompt_timer.stop()
-        self._displayed_interval_id = interval.id
-        last_context = self.consolidator.latest_context_with_tasks()
-        self._reminder_dialog.prepare(
-            interval.start_time,
-            interval.end_time,
-            self.project_names,
-            last_context,
-            self.database.pending_interval_count(),
-            self.database.note_history_by_project_task(interval.start_time.date()),
-            self.project_tasks,
-        )
+        self._present_interval(interval, pending)
         self._reminder_dialog.show()
         self._reminder_dialog.raise_()
         self._reminder_dialog.activateWindow()
@@ -414,6 +660,55 @@ class TimeCaptureController(QObject):
             5000,
         )
         self.logger.info("Reminder displayed for interval id=%s", interval.id)
+
+    def _present_interval(self, interval, pending=None) -> None:
+        """Load ``interval`` into the reminder dialog with its queue position.
+
+        ``pending`` is the oldest-first pending list; it is re-read when omitted.
+        The pending count and the position counter both come from this one list.
+        """
+        if pending is None:
+            pending = self.database.list_capture_intervals(status="pending")
+        self._displayed_interval_id = interval.id
+        self._reminder_dialog.prepare(
+            interval.start_time,
+            interval.end_time,
+            self.project_names,
+            self.consolidator.latest_context_with_tasks(),
+            len(pending),
+            self.database.note_history_by_project_task(interval.start_time.date()),
+            self.project_tasks,
+            queue_position=queue_position(pending, interval.id),
+            interval_id=interval.id,
+        )
+        self._reminder_dialog.retain_drafts(item.id for item in pending)
+
+    def _refresh_reminder_queue(self, pending=None) -> None:
+        """Update the open reminder's pending count and position counter."""
+        if self._reminder_dialog is None:
+            return
+        if pending is None:
+            pending = self.database.list_capture_intervals(status="pending")
+        self._reminder_dialog.update_pending_count(len(pending))
+        self._reminder_dialog.set_queue_position(
+            queue_position(pending, self._displayed_interval_id)
+        )
+
+    def _navigate_pending(self, direction: int) -> None:
+        if self._reminder_dialog is None:
+            return
+        self._reminder_dialog.save_draft()
+        # Re-read: another path may have resolved or reverted intervals meanwhile.
+        pending = self.database.list_capture_intervals(status="pending")
+        target_id = next_pending_id(pending, self._displayed_interval_id, direction)
+        if target_id is None:
+            self._advance_pending_queue()
+            return
+        if target_id == self._displayed_interval_id:
+            self._refresh_reminder_queue(pending)
+            return
+        self._present_interval(interval_by_id(pending, target_id), pending)
+        self.logger.info("Reminder moved to pending interval id=%s", target_id)
 
     def _build_capture_activities(
         self, interval, selected_projects: list[str],
@@ -442,13 +737,12 @@ class TimeCaptureController(QObject):
         self, selected_projects: list[str], notes_by_project: dict[str, str],
         excluded_minutes: float = 0.0,
     ) -> None:
-        interval = self.database.oldest_pending_interval()
-        if (
-            interval is None
-            or self._displayed_interval_id is None
-            or interval.id != self._displayed_interval_id
-            or not selected_projects
-        ):
+        # Resolve the interval on screen; navigation means it need not be the oldest.
+        interval = interval_by_id(
+            self.database.list_capture_intervals(status="pending"),
+            self._displayed_interval_id,
+        )
+        if interval is None or not selected_projects:
             self._close_reminder()
             self._update_ui()
             return
@@ -479,13 +773,11 @@ class TimeCaptureController(QObject):
         self, selected_projects: list[str], notes_by_project: dict[str, str],
         excluded_minutes: float = 0.0,
     ) -> None:
-        interval = self.database.oldest_pending_interval()
-        if (
-            interval is None
-            or self._displayed_interval_id is None
-            or interval.id != self._displayed_interval_id
-            or not selected_projects
-        ):
+        interval = interval_by_id(
+            self.database.list_capture_intervals(status="pending"),
+            self._displayed_interval_id,
+        )
+        if interval is None or not selected_projects:
             self._close_reminder()
             self._update_ui()
             return
@@ -504,17 +796,16 @@ class TimeCaptureController(QObject):
             elapsed_minutes,
         )
 
-        # The displayed interval is explicitly declared to be the final interval.
-        # End the active capture session without creating a new partial block after it.
-        self._finish_day(queue_current_partial=False)
+        # Time since the last boundary is still unreviewed work time; queue it as a
+        # normal pending interval so the user can log or skip it rather than lose it.
+        self._finish_day(queue_current_partial=True)
 
     def _skip_interval(self) -> None:
-        interval = self.database.oldest_pending_interval()
-        if (
-            interval is None
-            or self._displayed_interval_id is None
-            or interval.id != self._displayed_interval_id
-        ):
+        interval = interval_by_id(
+            self.database.list_capture_intervals(status="pending"),
+            self._displayed_interval_id,
+        )
+        if interval is None:
             self._close_reminder()
             self._update_ui()
             return
@@ -655,6 +946,8 @@ class TimeCaptureController(QObject):
             self.project_names,
             note_history_provider=self.database.note_history_by_project_task,
             project_tasks=self.project_tasks,
+            last_end_provider=self.database.last_activity_end,
+            workday_start=parse_workday_start(self.config.get("workday_start")),
             parent=self.control_window,
         )
         dialog.setWindowIcon(self.icon)
@@ -725,20 +1018,70 @@ class TimeCaptureController(QObject):
         message.exec()
         return message.clickedButton() == add_button
 
+    def show_entries(self) -> None:
+        if self._entries_dialog is not None and self._entries_dialog.isVisible():
+            self._entries_dialog.raise_()
+            self._entries_dialog.activateWindow()
+            return
+
+        dialog = EntriesDialog(
+            self.database,
+            self.project_names,
+            project_tasks=self.project_tasks,
+            note_history_provider=self.database.note_history_by_project_task,
+            parent=self.control_window,
+        )
+        dialog.setWindowIcon(self.icon)
+        dialog.entry_changed.connect(self.logger.info)
+        self._entries_dialog = dialog
+        try:
+            dialog.exec()
+        finally:
+            self._entries_dialog = None
+        self._update_ui()
+        if not dialog.changed:
+            return
+        self._refresh_reminder_after_entry_changes()
+        if bool(self.config.get("auto_export", True)) and not self.export_now(silent=True):
+            self._notify(
+                "Entries changed",
+                "The database was updated, but the master Excel file may be open.",
+            )
+
+    def _refresh_reminder_after_entry_changes(self) -> None:
+        if self._reminder_dialog is None or not self._reminder_dialog.isVisible():
+            return
+        pending = self.database.list_capture_intervals(status="pending")
+        if not pending:
+            self._advance_pending_queue()
+        elif interval_by_id(pending, self._displayed_interval_id) is None:
+            # The interval on screen is gone; fall back to the oldest pending.
+            self.show_reminder()
+        else:
+            # Still valid. A delete may have returned an older interval to the
+            # queue, which shifts the position; the counter follows it.
+            self._refresh_reminder_queue(pending)
+
     def export_this_week(self) -> None:
         today = datetime.now().astimezone().date()
-        monday, _ = self.exporter.workweek_range(today)
-        if self._export_week_for_start(monday, silent=False):
+        saturday, _ = DatabaseManager.week_bounds(today)
+        if self._export_week_for_start(saturday, silent=False):
             deferred = str(self.config.get("pending_weekly_export_week_start", ""))
-            if deferred == monday.isoformat():
+            if deferred == saturday.isoformat():
                 self._clear_deferred_weekly_export()
 
-    def _export_week_for_start(self, monday: date, silent: bool = False) -> bool:
-        friday = monday + timedelta(days=4)
-        destination = self.exporter.weekly_export_path(monday, friday)
+    def _export_week_for_start(self, week_day: date, silent: bool = False) -> bool:
+        # week_bounds normalises any date (including a Monday saved by an
+        # older version as the deferred week) to its Saturday-Friday week.
+        saturday, friday = DatabaseManager.week_bounds(week_day)
+        destination = self.exporter.week_export_path(saturday)
         try:
             path = self.exporter.export(
-                monday, friday, destination, include_summary=True
+                saturday,
+                friday,
+                destination,
+                include_summary=True,
+                period_label=week_period_label(saturday, friday),
             )
         except PermissionError:
             self.logger.warning("Weekly Excel export is locked: %s", destination)
@@ -761,19 +1104,19 @@ class TimeCaptureController(QObject):
             self._open_export_folder_after_manual_export(path)
         self.logger.info(
             "Weekly Excel export completed: %s through %s -> %s",
-            monday,
+            saturday,
             friday,
             path,
         )
         return True
 
-    def _mark_deferred_weekly_export(self, monday: date) -> None:
+    def _mark_deferred_weekly_export(self, saturday: date) -> None:
         self.config.update(
-            {"pending_weekly_export_week_start": monday.isoformat()}
+            {"pending_weekly_export_week_start": saturday.isoformat()}
         )
         self.logger.info(
             "Weekly export deferred until pending review is complete: week=%s",
-            monday,
+            saturday,
         )
 
     def _clear_deferred_weekly_export(self) -> None:
@@ -785,17 +1128,16 @@ class TimeCaptureController(QObject):
         if not raw_start or self.database.pending_interval_count() != 0:
             return
         try:
-            monday = date.fromisoformat(raw_start)
+            week_day = date.fromisoformat(raw_start)
         except ValueError:
             self.logger.warning("Ignoring invalid deferred weekly export date: %s", raw_start)
             self._clear_deferred_weekly_export()
             return
-        if self._export_week_for_start(monday, silent=True):
-            friday = monday + timedelta(days=4)
+        if self._export_week_for_start(week_day, silent=True):
             self._clear_deferred_weekly_export()
             self._notify(
                 "Weekly export complete",
-                f"TimeCapture_Week_{monday.isoformat()}_to_{friday.isoformat()}.xlsx",
+                self.exporter.week_export_path(week_day).name,
             )
         else:
             self._notify(
@@ -837,12 +1179,12 @@ class TimeCaptureController(QObject):
 
     def show_weekly_summary(self) -> None:
         today = datetime.now().astimezone().date()
-        monday, friday = self.exporter.workweek_range(today)
-        entries = self.consolidator.consolidate(monday, friday)
+        saturday, friday = DatabaseManager.week_bounds(today)
+        entries = self.consolidator.consolidate(saturday, friday)
         daily_text = self.consolidator.format_daily_summary(entries)
         detailed_text = self.consolidator.format_detailed_summary(entries)
         dialog = SummaryDialog(
-            f"Weekly Summary — {monday.strftime('%b %d')} to {friday.strftime('%b %d, %Y')}",
+            f"Weekly Summary — Sat {saturday.strftime('%b %d')} to Fri {friday.strftime('%b %d, %Y')}",
             daily_text,
             detailed_text,
             self.control_window,
@@ -870,11 +1212,21 @@ class TimeCaptureController(QObject):
             self.config.get("project_list_location"),
             self.config.get("export_location"),
         )
+        # Update the Windows Run entry before saving, so settings.json never
+        # claims Time Capture starts at sign-in when the registry write failed.
+        wanted = bool(changes["start_with_windows"])
+        previous = bool(self.config.get("start_with_windows"))
+        try:
+            set_start_with_windows(wanted, self.paths.home)
+        except OSError as exc:
+            self.logger.exception("Unable to update Start with Windows")
+            if wanted != previous:
+                self._report_start_with_windows_failure(wanted, previous, exc)
+                return
+            # The setting did not change, so the existing entry is still in
+            # place; do not block unrelated settings over a refresh failure.
         try:
             self.config.update(changes)
-            set_start_with_windows(
-                bool(changes["start_with_windows"]), self.paths.home
-            )
             apply_theme(self.app, str(changes["theme"]))
         except Exception as exc:
             self.logger.exception("Unable to save settings")
@@ -902,6 +1254,25 @@ class TimeCaptureController(QObject):
                 "The new reminder interval will apply after Pause/Resume or the next Start Day.",
             )
         self.logger.info("Settings updated")
+
+    def _report_start_with_windows_failure(
+        self, wanted: bool, previous: bool, exc: OSError
+    ) -> None:
+        action = "turn on" if wanted else "turn off"
+        parent = self._settings_dialog or self.control_window
+        if self._settings_dialog is not None:
+            self._settings_dialog.start_windows.setChecked(previous)
+        QMessageBox.warning(
+            parent,
+            "Start with Windows",
+            f"Time Capture could not {action} starting automatically when you sign in.\n\n"
+            "Windows did not allow the change to the startup registry entry "
+            "(HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Run). "
+            "This is usually caused by an organization policy or security software.\n\n"
+            "Nothing was saved and the checkbox has been reset. Press Save Settings "
+            "again to keep your other changes.\n\n"
+            f"Details: {exc}",
+        )
 
     def _clear_settings_dialog(self) -> None:
         self._settings_dialog = None
@@ -963,7 +1334,7 @@ class TimeCaptureController(QObject):
     def _update_ui(self) -> None:
         interval = int(self.config.get("reminder_interval_minutes"))
         pending = self.database.pending_interval_count()
-        week_daily_hours = self.database.current_workweek_daily_hours()
+        week_daily_hours = self.database.current_week_daily_hours()
         week_hours = sum(week_daily_hours.values())
         self.control_window.update_state(
             self.state,
@@ -988,11 +1359,27 @@ class TimeCaptureController(QObject):
             self._reminder_dialog.hide()
             self._reminder_dialog.blockSignals(False)
 
-    def _notify(self, title: str, message: str) -> None:
+    def _notify(
+        self,
+        title: str,
+        message: str,
+        icon: QSystemTrayIcon.MessageIcon = QSystemTrayIcon.MessageIcon.Information,
+    ) -> None:
         if self.tray.isVisible():
-            self.tray.showMessage(
-                title, message, QSystemTrayIcon.MessageIcon.Information, 4000
-            )
+            self.tray.showMessage(title, message, icon, 4000)
+
+    @staticmethod
+    def _format_clock(value: datetime, reference: datetime) -> str:
+        clock = value.strftime("%I:%M %p").lstrip("0")
+        if value.date() == reference.date():
+            return clock
+        return f"{value.strftime('%a, %b %d').replace(' 0', ' ')} {clock}"
+
+    def _format_span(self, start: datetime, end: datetime) -> str:
+        now = datetime.now().astimezone()
+        start_text = self._format_clock(start, now)
+        end_text = self._format_clock(end, start)
+        return f"{start_text}–{end_text}"
 
     def _open_export_folder_after_manual_export(self, exported_path: Path) -> None:
         """Open the exported workbook's folder without affecting export success.
@@ -1020,14 +1407,54 @@ class TimeCaptureController(QObject):
 
             QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
 
-    def exit_application(self) -> None:
-        self._exiting = True
-        if self.state == "running":
+    def shutdown(self, reason: str = "application exit") -> None:
+        """Queue the in-progress block like Pause does and clear the running state.
+
+        Safe to call more than once: after the first call the timeline has no
+        active start, so later calls (e.g. aboutToQuit after tray Exit) queue nothing.
+        If the write fails, the persisted state stays 'running' so the next launch
+        recovers the block instead.
+        """
+        if self.state == "running" and self.timeline.active_start is not None:
             now = datetime.now().astimezone()
-            self._capture_due_intervals(now)
-            self._queue_partial(self.timeline.stop(now), "application exit")
+            try:
+                self._capture_due_intervals(now)
+                # Write the partial before stopping the clock so a failed write
+                # leaves the timeline intact (and still recoverable on next launch).
+                start = self.timeline.active_start
+                partial = TimeInterval(start, now) if now > start else None
+                self._queue_partial(partial, reason)
+            except Exception:
+                self.logger.exception(
+                    "Unable to queue the in-progress block during %s", reason
+                )
+                return
+            self.timeline.pause(now)
+            self.state = "paused"
+            self._persist_session_state()
+            self.logger.info("Capture stopped for %s", reason)
         self.scheduler.stop()
         self._prompt_timer.stop()
+        self._heartbeat.stop()
+
+    def handle_about_to_quit(self) -> None:
+        self.shutdown("application quit")
+
+    def handle_commit_data_request(self, _manager) -> None:
+        # Windows logoff/shutdown. The session end can still be cancelled by
+        # another application, so leave the UI in an honest paused state.
+        self.shutdown("session end")
+        try:
+            self._update_ui()
+        except Exception:
+            self.logger.exception("Unable to refresh UI after session end request")
+
+    def exit_application(self) -> None:
+        self._exiting = True
+        self.shutdown("application exit")
+        self.scheduler.stop()
+        self._prompt_timer.stop()
+        self._heartbeat.stop()
         self.control_window.allow_close = True
         self.control_window.close()
         self.tray.hide()

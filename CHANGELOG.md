@@ -1,3 +1,19 @@
+# Changelog
+
+## Unreleased
+
+- The work week is now Saturday–Friday: week totals, the on-screen day tiles, and the **Export This Week** range all use it.
+- Weekly export filename is `TimeCapture_Week_<saturday>_to_<friday>.xlsx`.
+- Weekly auto-export fires when a Friday **Save & End Day** closes the Saturday–Friday week; ending the day on Saturday or Sunday catches up on the week that just finished.
+- New **Edit Entries** dialog (tray menu and main window) corrects the project, task and notes of a logged entry. Times cannot be edited; delete and re-enter instead.
+- Deleting an entry that came from a capture interval deletes all of that interval's rows and returns the interval to pending.
+- Sleep/wake detection: a 60 s heartbeat; a gap of 180 s or more while running offers to skip the pending intervals entirely inside the sleep window. Nothing is skipped without confirmation.
+- The Add Time dialog sizes itself to the available screen and fits 1366×768 at 125 % scaling.
+- Start with Windows no longer flashes a console window: source runs launch through a hidden `start_timecapture.vbs`; packaged runs still use the exe with `--minimized`.
+- If Windows refuses the Start with Windows registry change, settings are not saved, the checkbox is reset, and a warning explains why.
+- The single-instance lock no longer allows age-based stealing.
+- CI: GitHub Actions runs the full test suite on Linux and Windows.
+
 ## v1.7.5 — Exclude non-worked time (2026-11-09)
 
 - Optional per-interval excluded minutes in routine logging and Save & End Day.
@@ -6,7 +22,6 @@
 - Raw Data audit column; consolidated ranges annotate exclusions rather than implying exact work spans.
 - A source-only rollback script is included in the updater to preserve newly logged data.
 
-# Changelog
 
 ## v1.7.4 — Open Export Folder After Manual Export
 

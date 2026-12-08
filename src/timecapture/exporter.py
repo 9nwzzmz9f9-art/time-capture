@@ -22,6 +22,34 @@ TASK_TOTAL_FILL = PatternFill("solid", fgColor="F5F8FB")
 DETAIL_BORDER = Border(bottom=Side(style="thin", color="D9E1EA"))
 
 
+def week_period_label(saturday: date, friday: date) -> str:
+    """Summary line stating that a weekly export covers Saturday through Friday."""
+    return (
+        f"Week of Sat {saturday.strftime('%b')} {saturday.day}, {saturday.year} – "
+        f"Fri {friday.strftime('%b')} {friday.day}, {friday.year} "
+        "(Saturday–Friday)"
+    )
+
+
+def week_to_auto_export(ended_on: date) -> date | None:
+    """Saturday start of the week the automatic weekly export should cover.
+
+    The Saturday-Friday week ends on Friday, so ending the day on Friday
+    exports that week. Ending the day on Saturday or Sunday catches up on the
+    week that just finished, for anyone who did not end the day on Friday.
+    Monday through Thursday return None.
+    """
+    weekday = ended_on.weekday()
+    if weekday == 4:
+        last_friday = ended_on
+    elif weekday in (5, 6):
+        last_friday = ended_on - timedelta(days=weekday - 4)
+    else:
+        return None
+    saturday, _ = DatabaseManager.week_bounds(last_friday)
+    return saturday
+
+
 class ExcelExporter:
     """Export raw activity data and deterministic consolidated summaries."""
 
@@ -36,6 +64,7 @@ class ExcelExporter:
         end_date: date | None = None,
         destination: Path | None = None,
         include_summary: bool = False,
+        period_label: str | None = None,
     ) -> Path:
         if start_date is not None and end_date is not None and start_date > end_date:
             raise ValueError("Export start date cannot be after the end date.")
@@ -49,7 +78,7 @@ class ExcelExporter:
             summary_sheet = workbook.active
             summary_sheet.title = "Consolidated Summary"
             entries = self.consolidator.consolidate(start_date, end_date)
-            self._write_consolidated_summary(summary_sheet, entries)
+            self._write_consolidated_summary(summary_sheet, entries, period_label)
             raw_sheet = workbook.create_sheet("Raw Data")
         else:
             raw_sheet = workbook.active
@@ -142,7 +171,7 @@ class ExcelExporter:
 
     @classmethod
     def _write_consolidated_summary(
-        cls, sheet, entries: list[ConsolidatedEntry]
+        cls, sheet, entries: list[ConsolidatedEntry], period_label: str | None = None
     ) -> None:
         """Write the human-readable Day -> Project -> Task -> Note summary."""
         sheet.sheet_view.showGridLines = False
@@ -170,6 +199,12 @@ class ExcelExporter:
         sheet["C2"].font = Font(bold=True)
         sheet["C2"].number_format = "0.00"
         sheet["C2"].alignment = Alignment(horizontal="right")
+
+        if period_label:
+            # Row 3 is otherwise blank; it states the exact range covered.
+            sheet.merge_cells("A3:E3")
+            sheet["A3"] = period_label
+            sheet["A3"].font = Font(italic=True)
 
         if not entries:
             sheet["A4"] = "No logged activity for this period."
@@ -338,11 +373,28 @@ class ExcelExporter:
         )
         return self.export_path.parent / filename
 
+    def week_export_path(self, saturday: date) -> Path:
+        """Weekly file for the Saturday-Friday week containing saturday.
+
+        The filename states the real range: TimeCapture_Week_<sat>_to_<fri>.xlsx.
+        """
+        saturday, friday = DatabaseManager.week_bounds(saturday)
+        return self.weekly_export_path(saturday, friday)
+
+    def export_week(self, reference_date: date | None = None) -> Path:
+        """Export Saturday through Friday with consolidated summary and raw data."""
+        saturday, friday = DatabaseManager.week_bounds(reference_date or date.today())
+        return self.export(
+            saturday,
+            friday,
+            self.week_export_path(saturday),
+            include_summary=True,
+            period_label=week_period_label(saturday, friday),
+        )
+
     def export_workweek(self, reference_date: date | None = None) -> Path:
-        """Export Monday through Friday with consolidated summary and raw data."""
-        start_date, end_date = self.workweek_range(reference_date)
-        destination = self.weekly_export_path(start_date, end_date)
-        return self.export(start_date, end_date, destination, include_summary=True)
+        """Compatibility alias for export_week; the weekly file covers Saturday-Friday."""
+        return self.export_week(reference_date)
 
     def filtered_export_path(
         self, start_date: date | None, end_date: date | None

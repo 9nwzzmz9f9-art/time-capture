@@ -95,11 +95,11 @@ class ExportDialog(QDialog):
         elif preset == "Last 30 Days":
             start = today - timedelta(days=29)
         elif preset == "This Week":
-            start = today - timedelta(days=today.weekday())
+            start = today - timedelta(days=(today.weekday() - 5) % 7)
         elif preset == "Previous Week":
-            this_monday = today - timedelta(days=today.weekday())
-            start = this_monday - timedelta(days=7)
-            end = this_monday - timedelta(days=1)
+            this_saturday = today - timedelta(days=(today.weekday() - 5) % 7)
+            start = this_saturday - timedelta(days=7)
+            end = this_saturday - timedelta(days=1)
         elif preset == "This Month":
             start = today.replace(day=1)
         elif preset == "All History":

@@ -47,10 +47,11 @@ class WeeklyExportTests(unittest.TestCase):
                 ]
             )
 
+            # Friday 2026-08-14 belongs to the Saturday 08-08 .. Friday 08-14 week.
             path = exporter.export_workweek(date(2026, 8, 14))
             self.assertEqual(
                 path.name,
-                "TimeCapture_Week_2026-08-10_to_2026-08-14.xlsx",
+                "TimeCapture_Week_2026-08-08_to_2026-08-14.xlsx",
             )
             self.assertEqual(path.parent, root / "OneDrive Folder")
 

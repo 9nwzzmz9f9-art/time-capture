@@ -17,13 +17,13 @@ Optional Power Automate / Copilot processing can still be added later for destin
 
 ## Weekly file
 
-`Export This Week` creates a Monday-through-Friday workbook named predictably:
+`Export This Week` creates a Saturday-through-Friday workbook named predictably (Saturday date first, Friday date second):
 
 ```text
 TimeCapture_Week_YYYY-MM-DD_to_YYYY-MM-DD.xlsx
 ```
 
-Regenerating the same week replaces that file. If Friday auto-export is enabled, Friday `Save & End Day` creates it after older pending intervals are resolved.
+Regenerating the same week replaces that file. If Friday auto-export is enabled, Friday `Save & End Day` creates it after older pending intervals are resolved; ending the day on Saturday or Sunday catches up on the week that just finished.
 
 ## Workbook sheets
 

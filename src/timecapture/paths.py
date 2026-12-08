@@ -30,11 +30,16 @@ class AppPaths:
             logs_dir=home / "Logs",
         )
 
+    @property
+    def backups_dir(self) -> Path:
+        return self.home / "Backups"
+
     def ensure_runtime_folders(self) -> None:
         self.config_dir.mkdir(parents=True, exist_ok=True)
         self.logs_dir.mkdir(parents=True, exist_ok=True)
         (self.home / "Database").mkdir(parents=True, exist_ok=True)
         (self.home / "Exports").mkdir(parents=True, exist_ok=True)
+        self.backups_dir.mkdir(parents=True, exist_ok=True)
 
     def resolve_user_path(self, value: str) -> Path:
         candidate = Path(value).expanduser()
