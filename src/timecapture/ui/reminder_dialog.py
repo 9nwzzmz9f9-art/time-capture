@@ -117,7 +117,7 @@ class ReminderDialog(QDialog):
         # width; wrap onto a second line instead of clipping, so the queue
         # buttons keep their space.
         self.interval_label.setWordWrap(True)
-        self.interval_label.setMinimumWidth(0)
+        self.interval_label.setMinimumWidth(220)
         self.interval_label.setSizePolicy(
             QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred
         )
@@ -384,6 +384,10 @@ class ReminderDialog(QDialog):
         position, total = queue_position
         self._queue_position = (max(1, position), max(1, total))
         self.position_label.setText(f"{self._queue_position[0]} of {self._queue_position[1]}")
+        # Pin the counter to the width its text actually needs for this font.
+        # Without this the row over-subscribes at the minimum width and Qt
+        # shrinks the counter until "10 of 12" is clipped (seen on Windows).
+        self.position_label.setMinimumWidth(self.position_label.sizeHint().width())
         self._update_navigation_state()
 
     def _update_navigation_state(self) -> None:
