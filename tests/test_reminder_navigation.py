@@ -15,13 +15,17 @@ from unittest.mock import MagicMock
 PYSIDE_AVAILABLE = importlib.util.find_spec("PySide6") is not None
 if PYSIDE_AVAILABLE:
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-    from PySide6.QtWidgets import QApplication
+    from PySide6.QtCore import QPoint, QRect, QSize
+    from PySide6.QtWidgets import QApplication, QPushButton
 
     from timecapture.controller import TimeCaptureController
     from timecapture.database import DatabaseManager
+    from timecapture.ui.layout_util import fit_dialog_size
     from timecapture.ui.reminder_dialog import ReminderDialog
 
 START = datetime(2026, 12, 7, 9, 0).astimezone()
+# Roughly the width Segoe UI on Windows gives the interval text (~600 px).
+WIDE_SUBTITLE_QSS = "\nQLabel#Subtitle { font-size: 22pt; }"
 PROJECTS = ["Alpha", "Beta"]
 TASKS = {"Alpha": ["Design", "Build"]}
 
@@ -66,28 +70,101 @@ class ReminderNavigationDialogTests(unittest.TestCase):
                 self.assertEqual(self.dialog.prev_button.isEnabled(), prev_enabled)
                 self.assertEqual(self.dialog.next_button.isEnabled(), next_enabled)
 
-    def test_header_fits_at_minimum_width(self) -> None:
+    def _show_long_interval(self, height: int | None = None, extra_qss: str = "") -> None:
         # 760 px minimum is narrower than 1366x768 @125% (1093 px logical).
         from timecapture.ui.styles import APP_QSS
 
-        self.dialog.setStyleSheet(APP_QSS)
+        self.dialog.setStyleSheet(APP_QSS + extra_qss)
         start = datetime(2026, 12, 30, 10, 30)  # long day name and times
         self.dialog.prepare(
             start, start + timedelta(minutes=30), PROJECTS, {}, 12,
             queue_position=(10, 12), interval_id=10,
         )
-        self.dialog.resize(self.dialog.minimumSize())
+        minimum = self.dialog.minimumSize()
+        self.dialog.resize(minimum.width(), height or minimum.height())
         self.dialog.show()
         self.app.processEvents()
+
+    def _rect_in_dialog(self, widget) -> QRect:
+        return QRect(widget.mapTo(self.dialog, QPoint(0, 0)), widget.size())
+
+    def _assert_fully_visible(self, widget) -> None:
+        self.assertTrue(widget.isVisible())
+        self.assertTrue(
+            self.dialog.rect().contains(self._rect_in_dialog(widget)),
+            f"{widget.objectName() or type(widget).__name__} is outside the dialog",
+        )
+
+    def _assert_header_fits(self) -> None:
         label = self.dialog.interval_label
-        self.assertGreaterEqual(label.width(), label.sizeHint().width())
+        self.assertTrue(label.wordWrap())
+        # Every wrapped line is shown: the label is tall enough for its text
+        # at the width it actually got.
+        self.assertGreaterEqual(label.height(), label.heightForWidth(label.width()))
         self.assertEqual(self.dialog.position_label.text(), "10 of 12")
-        next_right = self.dialog.next_button.mapTo(
-            self.dialog, self.dialog.next_button.rect().topRight()
-        ).x()
-        pill_left = self.dialog.queue_label.mapTo(self.dialog, self.dialog.queue_label.rect().topLeft()).x()
-        self.assertLess(next_right, pill_left)
-        self.assertLessEqual(self.dialog.next_button.height(), 34)
+        self.assertGreaterEqual(
+            self.dialog.position_label.width(), self.dialog.position_label.sizeHint().width()
+        )
+        row = [
+            label,
+            self.dialog.prev_button,
+            self.dialog.position_label,
+            self.dialog.next_button,
+            self.dialog.queue_label,
+        ]
+        for left, right in zip(row, row[1:]):
+            with self.subTest(left=left.text(), right=right.text()):
+                self._assert_fully_visible(left)
+                self._assert_fully_visible(right)
+                self.assertLess(
+                    self._rect_in_dialog(left).right(), self._rect_in_dialog(right).left()
+                )
+        # Compact QueueNav style, and not stretched by a wrapped label.
+        plain = QPushButton("›", self.dialog)
+        plain.ensurePolished()
+        self.assertLess(self.dialog.next_button.height(), plain.sizeHint().height())
+        self.assertEqual(
+            self.dialog.next_button.height(), self.dialog.next_button.sizeHint().height()
+        )
+
+    def test_header_fits_at_minimum_width(self) -> None:
+        self._show_long_interval()
+        self._assert_header_fits()
+
+    def test_header_wraps_instead_of_clipping_with_wide_fonts(self) -> None:
+        # Windows metrics make the interval wider than the row at 760 px;
+        # a larger subtitle font reproduces that on every platform.
+        self._show_long_interval(extra_qss=WIDE_SUBTITLE_QSS)
+        label = self.dialog.interval_label
+        self.assertGreater(label.height(), 1.5 * label.fontMetrics().lineSpacing())
+        self._assert_header_fits()
+
+    def test_wrapped_header_keeps_actions_on_a_small_laptop_screen(self) -> None:
+        # 1366x768 @125% leaves about 1093x566 logical pixels.
+        fitted = fit_dialog_size(
+            ReminderDialog.PREFERRED_SIZE, ReminderDialog.MINIMUM_SIZE, QSize(1093, 566)
+        )
+        self.assertLessEqual(fitted.height(), 566)
+        self._show_long_interval(height=fitted.height(), extra_qss=WIDE_SUBTITLE_QSS)
+        self.assertLessEqual(self.dialog.height(), 566)
+        self._assert_header_fits()
+        for widget in (
+            self.dialog.project_scroll,
+            self.dialog.save_button,
+            self.dialog.end_day_button,
+        ):
+            with self.subTest(widget=widget.objectName() or type(widget).__name__):
+                self._assert_fully_visible(widget)
+        self.assertGreater(self.dialog.project_scroll.height(), 0)
+
+    def test_initial_size_fits_the_screen(self) -> None:
+        dialog = ReminderDialog()
+        self.addCleanup(dialog.close)
+        available = dialog.screen().availableGeometry().size()
+        self.assertGreaterEqual(dialog.width(), 760)
+        self.assertGreaterEqual(dialog.height(), 480)
+        self.assertLessEqual(dialog.height(), max(480, available.height() - 40))
+        self.assertLessEqual(dialog.width(), max(760, available.width() - 32))
 
     def test_copy_is_terse(self) -> None:
         self.assertEqual(self.dialog.prev_button.text(), "‹")
@@ -263,7 +340,9 @@ class ReminderNavigationControllerTests(unittest.TestCase):
         self.ctl._navigate_pending(1)
         self.assertEqual(self.ctl._displayed_interval_id, self.ids[1])
         self.assertEqual(self._counter(), "2 of 3")
-        self.assertIn("9:30 AM – 10:00 AM", self.dialog.interval_label.text())
+        self.assertIn(
+            "9:30 AM – 10:00 AM", self.dialog.interval_label.text().replace("\u00a0", " ")
+        )
         self.assertTrue(self.dialog.prev_button.isEnabled())
 
     def test_navigate_back_at_first_stays_put(self) -> None:

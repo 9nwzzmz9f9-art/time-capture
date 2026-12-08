@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from PySide6.QtCore import Qt, QTimer, Signal
+from PySide6.QtCore import QSize, Qt, QTimer, Signal
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from .layout_util import available_screen_size, fit_dialog_size
 from .scrolling import ScrollSafeComboBox, WorkFirstProjectScroll
 
 
@@ -63,11 +64,20 @@ class ReminderDialog(QDialog):
     navigate_requested = Signal(int)
     cancelled = Signal()
 
+    PREFERRED_SIZE = QSize(900, 580)
+    MINIMUM_SIZE = QSize(760, 480)
+
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
         self.setWindowTitle("Time Capture")
-        self.setMinimumSize(760, 480)
-        self.resize(900, 580)
+        # 580 px plus a title bar is taller than a 1366x768 @125% screen.
+        self.setMinimumSize(self.MINIMUM_SIZE)
+        available = available_screen_size(self, parent)
+        self.resize(
+            fit_dialog_size(self.PREFERRED_SIZE, self.MINIMUM_SIZE, available)
+            if available is not None
+            else self.PREFERRED_SIZE
+        )
         self.setWindowFlag(Qt.WindowType.WindowContextHelpButtonHint, False)
         self._action_in_progress = False
         self._projects: list[str] = []
@@ -103,7 +113,15 @@ class ReminderDialog(QDialog):
         interval_row.setSpacing(6)
         self.interval_label = QLabel("")
         self.interval_label.setObjectName("Subtitle")
-        interval_row.addWidget(self.interval_label)
+        # Wide fonts (Segoe UI on Windows) overflow the row at the minimum
+        # width; wrap onto a second line instead of clipping, so the queue
+        # buttons keep their space.
+        self.interval_label.setWordWrap(True)
+        self.interval_label.setMinimumWidth(0)
+        self.interval_label.setSizePolicy(
+            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred
+        )
+        interval_row.addWidget(self.interval_label, 1)
         self.prev_button = QPushButton("‹")
         self.prev_button.setObjectName("QueueNav")
         self.prev_button.setToolTip("Previous pending")
@@ -122,7 +140,6 @@ class ReminderDialog(QDialog):
         interval_row.addWidget(self.prev_button)
         interval_row.addWidget(self.position_label)
         interval_row.addWidget(self.next_button)
-        interval_row.addStretch(1)
         header_text.addLayout(interval_row)
         header.addLayout(header_text, 1)
         self.queue_label = QLabel("1 interval to review")
@@ -307,11 +324,14 @@ class ReminderDialog(QDialog):
         self.exclude_minutes.setRange(1, max(1, max_excluded))
         self.exclude_minutes.setValue(min(15, max(1, max_excluded)))
         self._update_exclusion_state(False)
-        start_text = start_time.strftime("%I:%M %p").lstrip("0")
-        end_text = end_time.strftime("%I:%M %p").lstrip("0")
-        date_text = start_time.strftime("%a, %b %d").replace(" 0", " ")
+        # Non-breaking spaces keep "10:30 AM" and "Dec 30" whole when the
+        # label wraps, so it breaks only between the parts.
+        nbsp = "\u00a0"
+        start_text = start_time.strftime("%I:%M %p").lstrip("0").replace(" ", nbsp)
+        end_text = end_time.strftime("%I:%M %p").lstrip("0").replace(" ", nbsp)
+        date_text = start_time.strftime("%a, %b %d").replace(" 0", " ").replace(" ", nbsp)
         self.interval_label.setText(
-            f"{date_text} · {start_text} – {end_text} · {elapsed} minutes"
+            f"{date_text} · {start_text}{nbsp}– {end_text} · {elapsed}{nbsp}minutes"
         )
         self.search_edit.clear()
         self._populate_projects(projects)

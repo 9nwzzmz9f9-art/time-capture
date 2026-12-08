@@ -103,10 +103,16 @@ class ManualEntryDialogFitTests(unittest.TestCase):
         dialog.resize(480, 400)
         dialog.show()
         self.app.processEvents()
-        small = dialog.body_scroll.height()
+        small_dialog, small_scroll = dialog.height(), dialog.body_scroll.height()
         dialog.resize(640, 700)
         self.app.processEvents()
-        self.assertEqual(dialog.body_scroll.height() - small, 300)
+        # Fonts and platform style decide the exact split, but nearly all the
+        # extra height belongs to the scroll area, not the fixed rows.
+        dialog_growth = dialog.height() - small_dialog
+        self.assertGreaterEqual(dialog_growth, 250)
+        self.assertGreaterEqual(
+            dialog.body_scroll.height() - small_scroll, 0.9 * dialog_growth
+        )
 
 
 if __name__ == "__main__":
