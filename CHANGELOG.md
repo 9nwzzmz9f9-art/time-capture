@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v1.8.0 — Correct and navigate logged time (2026-12-07)
 
 - The work week is now Saturday–Friday: week totals, the on-screen day tiles, and the **Export This Week** range all use it.
 - Weekly export filename is `TimeCapture_Week_<saturday>_to_<friday>.xlsx`.
