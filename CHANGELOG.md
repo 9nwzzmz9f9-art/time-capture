@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.9.0 — Install and update from GitHub (2026-12-08)
+
+- Distributed as source from a public GitHub repository; MIT licence, third-party notices in `THIRD-PARTY.md`.
+- `setup_windows.bat` checks Python 3.12+, warns about OneDrive and long paths (where PySide6 breaks), and creates Desktop and Start Menu shortcuts.
+- New `update_timecapture.bat`: one double-click pulls the latest version, reinstalls dependencies only when `requirements.txt` changed, and offers to restart. Refuses to run while the app is open or if the folder is not a git checkout.
+- In-app update notice: a one-line banner plus a tray notification when a newer tagged release exists. Checks at most once per 24 hours, never blocks startup, stays silent when offline, and runs only when Settings → **Check for updates** is enabled. Dismissing a version stops it recurring; a newer version still appears.
+- Releases must be tagged: the notice compares the running `__version__` against the highest version tag, so an untagged release is invisible to users.
+- CI now fails when `pyproject.toml` and `src/timecapture/__init__.py` disagree on the version.
+
 ## v1.8.0 — Correct and navigate logged time (2026-12-07)
 
 - The work week is now Saturday–Friday: week totals, the on-screen day tiles, and the **Export This Week** range all use it.

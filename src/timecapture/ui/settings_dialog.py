@@ -69,6 +69,14 @@ class SettingsDialog(QDialog):
         )
         form.addRow("Weekly export", self.weekly_friday_export)
 
+        self.check_updates = QCheckBox("Check for updates")
+        self.check_updates.setToolTip(
+            "Once a day, ask GitHub whether a newer version is available. "
+            "Nothing about your time is sent."
+        )
+        self.check_updates.setChecked(bool(settings.get("check_for_updates", True)))
+        form.addRow("Updates", self.check_updates)
+
         self.database_path = self._path_row(
             form,
             "Database location",
@@ -142,6 +150,7 @@ class SettingsDialog(QDialog):
             "start_with_windows": self.start_windows.isChecked(),
             "launch_minimized": self.launch_minimized.isChecked(),
             "auto_export_weekly_on_friday": self.weekly_friday_export.isChecked(),
+            "check_for_updates": self.check_updates.isChecked(),
             "theme": "light",
             "database_location": self.database_path.text().strip(),
             "project_list_location": self.project_path.text().strip(),

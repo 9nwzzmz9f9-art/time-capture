@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import os
+import threading
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Callable
@@ -16,6 +17,7 @@ from PySide6.QtWidgets import (
     QSystemTrayIcon,
 )
 
+from timecapture import __version__
 from timecapture.config import ConfigManager, parse_workday_start
 from timecapture.consolidation import ActivityConsolidator
 from timecapture.database import DatabaseManager
@@ -37,6 +39,7 @@ from timecapture.sleep_detect import (
 )
 from timecapture.startup import set_start_with_windows
 from timecapture.timeline import FixedIntervalTimeline, TimeInterval, recovery_interval
+from timecapture.updater import check_is_due, format_version, latest_tag, notice_for
 from timecapture.ui.add_project_dialog import AddProjectDialog
 from timecapture.ui.control_window import ControlWindow
 from timecapture.ui.entries_dialog import EntriesDialog
@@ -51,10 +54,15 @@ from timecapture.ui.styles import apply_theme, make_app_icon
 MIN_PARTIAL_INTERVAL_MINUTES = 0.1
 CAPTURE_RETRY_SECONDS = 60
 STARTUP_WARNING_DELAY_MS = 5000
+# Leave room for the recovery/pending/warning notifications shown at launch.
+UPDATE_CHECK_DELAY_MS = 10_000
 
 
 class TimeCaptureController(QObject):
     state_changed = Signal(str)
+    # Emitted from the update-check worker thread with the latest tag name, or
+    # None on failure; Qt queues it to the slot on the UI thread.
+    update_check_finished = Signal(object)
 
     def __init__(
         self,
@@ -80,6 +88,10 @@ class TimeCaptureController(QObject):
         self._settings_dialog: SettingsDialog | None = None
         self._manual_entry_dialog: ManualEntryDialog | None = None
         self._entries_dialog: EntriesDialog | None = None
+        # Injectable for tests; None makes the real network request.
+        self._update_opener = None
+        self._notified_update_version: str | None = None
+        self.update_check_finished.connect(self._on_update_check_finished)
 
         self.database = DatabaseManager(config.database_path)
         self.projects = ProjectManager(config.project_list_path, self.database)
@@ -132,6 +144,7 @@ class TimeCaptureController(QObject):
         self.control_window.export_week_requested.connect(self.export_this_week)
         self.control_window.summary_requested.connect(self.show_weekly_summary)
         self.control_window.edit_entries_requested.connect(self.show_entries)
+        self.control_window.update_dismissed.connect(self._dismiss_update)
 
         self.tray = QSystemTrayIcon(self.icon, self.app)
         self.tray.setToolTip("Time Capture — Idle")
@@ -169,6 +182,7 @@ class TimeCaptureController(QObject):
             QTimer.singleShot(delay, self._show_startup_warnings)
         QTimer.singleShot(0, self._attempt_deferred_weekly_export)
         self._start_heartbeat()
+        QTimer.singleShot(UPDATE_CHECK_DELAY_MS, self._begin_update_check)
 
     def _show_startup_warnings(self) -> None:
         self._notify(
@@ -1240,6 +1254,8 @@ class TimeCaptureController(QObject):
         )
         assert self._settings_dialog is not None
         self._settings_dialog.accept()
+        if not changes.get("check_for_updates", True):
+            self.control_window.set_update_notice(None)
         self._update_ui()
         if old_paths != new_paths:
             QMessageBox.information(
@@ -1276,6 +1292,79 @@ class TimeCaptureController(QObject):
 
     def _clear_settings_dialog(self) -> None:
         self._settings_dialog = None
+
+    def _begin_update_check(self) -> None:
+        """Check for a newer release at most once a day, off the UI thread.
+
+        Within 24 hours of a successful check the stored result is reused, so
+        the notice survives a restart without another network call.
+        """
+        if not self.config.get("check_for_updates", True):
+            return
+        last_checked = str(self.config.get("update_last_checked", ""))
+        if not check_is_due(last_checked, datetime.now().astimezone()):
+            self._show_update_notice(str(self.config.get("update_latest_version", "")))
+            return
+        threading.Thread(
+            target=self._run_update_check,
+            args=(self._update_opener,),
+            name="TimeCaptureUpdateCheck",
+            daemon=True,
+        ).start()
+
+    def _run_update_check(self, opener) -> None:
+        """Worker thread: the network call only; no widgets or settings here."""
+        try:
+            latest = latest_tag(opener=opener)
+        except Exception:
+            self.logger.exception("Update check failed")
+            latest = None
+        try:
+            self.update_check_finished.emit(latest)
+        except Exception:
+            # The controller can already be gone if the app quit mid-check.
+            self.logger.exception("Unable to deliver the update check result")
+
+    def _on_update_check_finished(self, latest: str | None) -> None:
+        if not latest:
+            # Leave update_last_checked unchanged so the next launch retries.
+            return
+        latest = format_version(latest)
+        try:
+            self.config.update(
+                {
+                    "update_last_checked": datetime.now()
+                    .astimezone()
+                    .isoformat(timespec="seconds"),
+                    "update_latest_version": latest,
+                }
+            )
+        except Exception:
+            self.logger.exception("Unable to record the update check")
+        self._show_update_notice(latest)
+
+    def _show_update_notice(self, latest: str) -> None:
+        notice = notice_for(
+            __version__, latest, str(self.config.get("update_dismissed_version", ""))
+        )
+        if notice is None:
+            self.control_window.set_update_notice(None)
+            return
+        self.logger.info("Update available: %s (running %s)", notice.latest, __version__)
+        self.control_window.set_update_notice(notice.latest)
+        if self._notified_update_version != notice.latest:
+            self._notified_update_version = notice.latest
+            self._notify(
+                f"Update available: {notice.latest}",
+                f"Double-click {notice.command} in your Time Capture folder",
+            )
+
+    def _dismiss_update(self, version: str) -> None:
+        self.control_window.set_update_notice(None)
+        try:
+            self.config.update({"update_dismissed_version": version})
+        except Exception:
+            self.logger.exception("Unable to save the dismissed update version")
 
     def export_now(self, silent: bool = False) -> bool:
         try:

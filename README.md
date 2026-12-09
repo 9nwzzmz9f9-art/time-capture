@@ -1,11 +1,23 @@
 # Time Capture
 
-**Current version: v1.8.0**
+**Current version: v1.9.0**
 
 Time Capture is a lightweight Windows desktop application for capturing work activity in fixed intervals without reconstructing the day later. It runs primarily from the Windows system tray and stores activity locally in SQLite.
 
 The design goal is intentionally narrow: answer **"What have you been working on?"** every so often, then let the captured activity feed support timesheets and downstream automation.
 
+## Install
+
+1. Install [Python 3.12+](https://www.python.org/downloads/windows/) (tick **Add python.exe to PATH**) and [Git for Windows](https://git-scm.com/download/win).
+2. `git clone https://github.com/9nwzzmz9f9-art/time-capture.git C:\TC\TimeCapture`
+3. Double-click `setup_windows.bat` in that folder. It adds Desktop and Start Menu shortcuts.
+
+## Updating
+
+1. Exit Time Capture from the tray, then double-click `update_timecapture.bat`.
+2. Or run `git pull`, then re-run `setup_windows.bat` if `requirements.txt` changed.
+
+Time Capture shows a one-line notice when a newer version is out (Settings → **Check for updates** turns it off). Your data lives in this folder, is gitignored, and is never touched by an update.
 
 ## Exclude non-worked time (v1.7.5)
 
@@ -68,9 +80,9 @@ See [docs/DATABASE_SCHEMA.md](docs/DATABASE_SCHEMA.md) for the current schema.
 
 > **Use a short local path.** PySide6 contains deeply nested package files and can hit Windows path-length limits when installed under a long OneDrive path. `C:\TC\TimeCapture` is a good development location.
 
-1. Download or clone this repository to a short local folder.
+1. Clone this repository to a short local folder (see [Install](#install)).
 2. Double-click `setup_windows.bat` once.
-3. Double-click `run_timecapture.bat`.
+3. Double-click the **Time Capture** shortcut or `run_timecapture.bat`.
 4. Use the system-tray icon and select **Start Day**.
 5. On first launch, Time Capture creates its runtime folders, `Config/settings.json`, a blank `ProjectList.xlsx`, and the SQLite database as needed.
 
@@ -172,7 +184,7 @@ This repository is configured to **exclude runtime/user data** that may contain 
 
 Review `git status` before every push. Do not force-add ignored runtime files unless you have intentionally sanitized them.
 
-Because this application was developed for a work workflow, a **private repository is the safest default unless your organization has approved broader publication**. No open-source license is included in this repository.
+Runtime data never enters the repository: `Database/`, `Config/settings.json`, `Exports/`, `Logs/`, `Backups/`, `ProjectList.xlsx` and `.venv/` are all ignored, so nothing personal is committed or shared when someone clones the repository. The repository is public and licensed under the MIT License — see `LICENSE`, and `THIRD-PARTY.md` for the libraries it uses.
 
 
 ### Clickable reminder notifications
@@ -230,6 +242,7 @@ TimeCapture/
 ├─ run_tests.bat            Test runner
 ├─ run_timecapture.bat      Normal launch
 ├─ setup_windows.bat        Creates virtual environment and installs dependencies
+├─ update_timecapture.bat   Pulls the latest version (double-click)
 ├─ TimeCapture.spec         PyInstaller specification
 └─ pyproject.toml           Package metadata
 ```

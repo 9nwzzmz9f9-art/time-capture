@@ -1,40 +1,44 @@
 # Deployment
 
-## Development / source run
+Time Capture is distributed as source from GitHub. Each colleague clones the
+repository, runs `setup_windows.bat` once, and updates with `update_timecapture.bat`.
 
-1. Put the repository in a short local path such as `C:\TC\TimeCapture`.
-2. Run `setup_windows.bat` once.
-3. Run `run_timecapture.bat` for normal minimized startup.
-4. Use `diagnose_startup.bat` when troubleshooting.
+## Prerequisites
 
-The short path is recommended because PySide6 includes deeply nested files that can exceed Windows path limits under long OneDrive directory structures.
+| Requirement | Version | Notes |
+|---|---|---|
+| [Python](https://www.python.org/downloads/windows/) | 3.12 or newer | Tick **Add python.exe to PATH**, or rely on the `py` launcher. Setup refuses older versions. |
+| [Git for Windows](https://git-scm.com/download/win) | Any current | Needed to clone and for `update_timecapture.bat`. |
 
-## PyInstaller portable build
+## Install
 
-1. Complete development setup.
-2. Run `build_exe.bat`.
-3. The one-folder build is produced under `dist\TimeCapture`.
-4. Test the complete folder on Windows 11, preferably on a machine without Python installed.
-5. Distribute the whole folder, not just `TimeCapture.exe`.
+1. `git clone https://github.com/9nwzzmz9f9-art/time-capture.git C:\TC\TimeCapture`
+2. Double-click `setup_windows.bat`. It creates `.venv`, installs `requirements.txt`, and adds Desktop and Start Menu shortcuts to `run_timecapture.bat`.
+3. Use `diagnose_startup.bat` when troubleshooting.
 
-On first launch the packaged app creates runtime folders/settings/project workbook beside the executable as needed.
+> **Use a short local path, not OneDrive.** PySide6 contains deeply nested files that exceed Windows path limits under long or OneDrive-synced folders, and OneDrive syncing a live SQLite database risks corruption. `setup_windows.bat` warns when the folder is under OneDrive or longer than 60 characters. `C:\TC\TimeCapture` is recommended.
 
-## Why one-folder mode
+## Update
 
-PyInstaller one-folder mode is currently favored because it has faster startup and is easier to inspect/troubleshoot than one-file extraction. A conventional installer can wrap this folder later.
+Exit Time Capture from the tray, then double-click `update_timecapture.bat`. It runs `git pull --ff-only`, reinstalls dependencies only when `requirements.txt` changed, and shows the old and new version. It refuses to run while Time Capture is running (Windows locks files in `.venv` that are in use) and stops without changing anything if the checkout has local edits or has diverged.
+
+Once a day the app asks GitHub for the highest version tag and, when it is newer than the running version, shows a tray notification and a one-line banner. Turn this off in Settings → **Check for updates**. The request carries no time data.
+
+## Where data lives
+
+All user data sits beside the source and is gitignored, so `git pull` never touches it:
+
+- `Database/` — SQLite activity history
+- `Config/settings.json`
+- `ProjectList.xlsx`
+- `Exports/`, `Logs/`, `Backups/`
+
+To move a machine, copy those alongside a fresh clone. Nothing is uploaded anywhere.
 
 ## Start with Windows
 
-When enabled in Settings, the app registers itself for the current user under the Windows `Run` registry key. Administrator rights are not intended to be required.
+When enabled in Settings, the app registers itself for the current user under the Windows `Run` registry key. Administrator rights are not required.
 
-## Future organizational distribution
+## Portable build
 
-A polished organizational release should eventually provide a signed installer that:
-
-- installs per-user without Python;
-- separates installed application files from mutable user data;
-- preserves the database/settings during upgrades;
-- registers an uninstaller;
-- uses approved code signing to reduce SmartScreen / endpoint-security friction.
-
-Until organizational distribution is approved, source and builds should be treated as private/internal work products.
+`build_exe.bat` can still produce a local PyInstaller folder build, but it is not how Time Capture is distributed and the update notice and `update_timecapture.bat` assume a git checkout.

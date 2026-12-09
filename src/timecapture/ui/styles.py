@@ -284,6 +284,37 @@ QPushButton#Chip:hover {
     background: #CEE2E3;
 }
 
+/* Update banner (same palette as the chips) */
+QFrame#UpdateBanner {
+    background: #DCEBEC;
+    border: 1px solid #92BFC3;
+    border-radius: 13px;
+}
+QLabel#BannerText {
+    color: #0B4C52;
+    font-weight: 600;
+}
+QFrame#UpdateBanner QPushButton#Tertiary {
+    padding: 2px 5px;
+    min-height: 20px;
+}
+QToolButton#BannerClose {
+    background: transparent;
+    color: #0B4C52;
+    border: none;
+    padding: 0px;
+    min-height: 0px;
+    font-size: 12pt;
+}
+QToolButton#BannerClose:hover {
+    background: #CEE2E3;
+    border-radius: 8px;
+}
+QToolButton#BannerClose:focus {
+    border: 2px solid #0B5C63;
+    border-radius: 8px;
+}
+
 /* Week tiles */
 QFrame#DayTile {
     background: #F4EFE3;

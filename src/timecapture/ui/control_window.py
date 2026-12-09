@@ -2,8 +2,8 @@ from __future__ import annotations
 
 from datetime import date, datetime
 
-from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QFont
+from PySide6.QtCore import Qt, QUrl, Signal
+from PySide6.QtGui import QDesktopServices, QFont
 from PySide6.QtWidgets import (
     QFrame,
     QGridLayout,
@@ -19,6 +19,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..updater import UPDATE_HELP_URL
+
 
 class ControlWindow(QMainWindow):
     start_requested = Signal()
@@ -33,6 +35,8 @@ class ControlWindow(QMainWindow):
     export_week_requested = Signal()
     summary_requested = Signal()
     edit_entries_requested = Signal()
+    # Carries the version whose notice the user closed.
+    update_dismissed = Signal(str)
 
     def __init__(self) -> None:
         super().__init__()
@@ -76,6 +80,34 @@ class ControlWindow(QMainWindow):
         settings_button.clicked.connect(self.settings_requested.emit)
         header.addWidget(settings_button)
         root.addLayout(header)
+
+        # Update notice: one line, hidden (and taking no space) unless a newer
+        # version is available.
+        self.update_banner = QFrame()
+        self.update_banner.setObjectName("UpdateBanner")
+        banner = QHBoxLayout(self.update_banner)
+        banner.setContentsMargins(12, 2, 4, 2)
+        banner.setSpacing(4)
+        self.update_label = QLabel()
+        self.update_label.setObjectName("BannerText")
+        banner.addWidget(self.update_label)
+        banner.addStretch()
+        self.update_help_button = QPushButton("How to update")
+        self.update_help_button.setObjectName("Tertiary")
+        self.update_help_button.setToolTip(UPDATE_HELP_URL)
+        self.update_help_button.clicked.connect(self._open_update_help)
+        banner.addWidget(self.update_help_button)
+        self.update_close_button = QToolButton()
+        self.update_close_button.setObjectName("BannerClose")
+        self.update_close_button.setText("×")
+        self.update_close_button.setAccessibleName("Dismiss update notice")
+        self.update_close_button.setToolTip("Don't show this version again")
+        self.update_close_button.setFixedSize(28, 28)
+        self.update_close_button.clicked.connect(self._dismiss_update_notice)
+        banner.addWidget(self.update_close_button)
+        self.update_banner.setVisible(False)
+        self._update_version = ""
+        root.addWidget(self.update_banner)
 
         # Next check-in card
         checkin_card = QFrame()
@@ -305,6 +337,21 @@ class ControlWindow(QMainWindow):
             else f"{pending_count} interval" + ("" if pending_count == 1 else "s")
         )
         self.review_button.setEnabled(pending_count > 0)
+
+    def set_update_notice(self, version: str | None) -> None:
+        """Show the banner for version, or hide it when version is empty/None."""
+        self._update_version = version or ""
+        self.update_label.setText(f"Version {version} available" if version else "")
+        self.update_banner.setVisible(bool(version))
+
+    def _open_update_help(self) -> None:
+        QDesktopServices.openUrl(QUrl(UPDATE_HELP_URL))
+
+    def _dismiss_update_notice(self) -> None:
+        version = self._update_version
+        self.set_update_notice(None)
+        if version:
+            self.update_dismissed.emit(version)
 
     def closeEvent(self, event) -> None:
         if self.allow_close:

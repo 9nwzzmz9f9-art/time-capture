@@ -28,6 +28,14 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "auto_export_weekly_on_friday": True,
     "pending_weekly_export_week_start": "",
     "workday_start": "09:00",
+    "check_for_updates": True,
+    # Version whose notice the user closed; that version is not announced again.
+    "update_dismissed_version": "",
+    # ISO timestamp of the last successful check; failures leave it unchanged.
+    "update_last_checked": "",
+    # Highest version found by that check, so the notice survives a restart
+    # within the 24-hour window without another network call.
+    "update_latest_version": "",
 }
 
 DEFAULT_WORKDAY_START = time(9, 0)
