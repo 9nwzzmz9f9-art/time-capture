@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.9.1 — Round-number capture prompts (2026-12-17)
+
+- The first capture prompt after starting the day or resuming from a pause lands on the next round boundary for the configured interval (:00/:15/:30/:45 with 15-minute intervals; :00/:30 with 30) instead of one full interval after whenever the clock was started.
+- Starting the clock less than a minute before a boundary rolls the first prompt to the following boundary, so no sub-minute blocks are queued.
+- Crash recovery restores the interrupted block only up to its scheduled grid boundary, so an outage can no longer overstate captured time.
+- No database migration: a v1.9.0 database opens directly.
+
 ## v1.9.0 — Install and update from GitHub (2026-12-08)
 
 - Distributed as source from a public GitHub repository; MIT licence, third-party notices in `THIRD-PARTY.md`.

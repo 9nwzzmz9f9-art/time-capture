@@ -192,7 +192,13 @@ class ControllerSleepGapTests(unittest.TestCase):
     def _stub(self, state: str, started_hours_ago: float):
         timeline = FixedIntervalTimeline(30)
         self.now = datetime.now().astimezone()
-        timeline.start(self.now - timedelta(hours=started_hours_ago))
+        # Set the fields directly rather than via start(): these tests exercise
+        # the sleep-gap skip logic, not the hour-grid snap start() now applies,
+        # and a wall-clock-derived start would make the number of boundaries
+        # inside the sleep window depend on the time of day the test runs.
+        block_start = self.now - timedelta(hours=started_hours_ago)
+        timeline.active_start = block_start
+        timeline.next_boundary = block_start + timedelta(minutes=30)
         ctl = SimpleNamespace(
             state=state,
             timeline=timeline,

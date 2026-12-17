@@ -1,6 +1,6 @@
 # Time Capture
 
-**Current version: v1.9.0**
+**Current version: v1.9.1**
 
 Time Capture is a lightweight Windows desktop application for capturing work activity in fixed intervals without reconstructing the day later. It runs primarily from the Windows system tray and stores activity locally in SQLite.
 
