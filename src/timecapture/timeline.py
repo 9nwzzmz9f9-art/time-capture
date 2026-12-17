@@ -14,8 +14,40 @@ class TimeInterval:
         return max(0.0, (self.end_time - self.start_time).total_seconds() / 60.0)
 
 
+MIN_FIRST_BLOCK_SECONDS = 60
+
+
+def next_grid_boundary(now: datetime, interval_minutes: int) -> datetime:
+    """Return the next hour-aligned grid point strictly after ``now``.
+
+    Grid points are the top of ``now``'s hour plus whole multiples of
+    ``interval_minutes`` (e.g. interval 15 lands on :00/:15/:30/:45; interval
+    25 lands on :25/:50/... relative to the hour). A ``now`` that already sits
+    on a grid point gets the following one, never a zero-length block. If the
+    nearest grid point is less than :data:`MIN_FIRST_BLOCK_SECONDS` after
+    ``now``, the following one is returned instead to avoid a degenerate
+    sub-minute first block.
+    """
+    top_of_hour = now.replace(minute=0, second=0, microsecond=0)
+    step = timedelta(minutes=interval_minutes)
+    steps_elapsed = (now - top_of_hour) // step
+    boundary = top_of_hour + (steps_elapsed + 1) * step
+    while boundary <= now:
+        boundary += step
+    if (boundary - now) < timedelta(seconds=MIN_FIRST_BLOCK_SECONDS):
+        boundary += step
+    return boundary
+
+
 class FixedIntervalTimeline:
-    """Maintain capture boundaries independently from reminder responses."""
+    """Maintain capture boundaries independently from reminder responses.
+
+    The first boundary after a start or resume is snapped to the hour-aligned
+    grid (see :func:`next_grid_boundary`) so prompts land on round clock times
+    rather than drifting from whenever the user happened to click Start. Every
+    boundary after that steps by exactly ``interval_minutes`` from the snapped
+    anchor; only the first one re-anchors to the wall clock.
+    """
 
     def __init__(self, interval_minutes: int) -> None:
         if interval_minutes < 1:
@@ -30,7 +62,7 @@ class FixedIntervalTimeline:
 
     def start(self, now: datetime) -> None:
         self.active_start = now
-        self.next_boundary = now + timedelta(minutes=self.interval_minutes)
+        self.next_boundary = next_grid_boundary(now, self.interval_minutes)
 
     def preview_due(
         self, now: datetime
@@ -90,11 +122,16 @@ def recovery_interval(
     """Return the single block to restore after an unclean shutdown, if any.
 
     Only the block that was in progress is restored, and never past its own
-    scheduled end: from ``active_start`` to ``min(active_start + interval, now)``.
+    scheduled end: from ``active_start`` to
+    ``min(next_grid_boundary(active_start, interval_minutes), now)``. For an
+    ``active_start`` already on the grid (a committed boundary) this is
+    exactly ``active_start + interval``; for an off-grid first-block start it
+    is the grid point the first block was snapped to, so recovery never
+    claims time the app never captured.
     """
     if active_start > now:
         return None
-    end_time = min(active_start + timedelta(minutes=interval_minutes), now)
+    end_time = min(next_grid_boundary(active_start, interval_minutes), now)
     interval = TimeInterval(active_start, end_time)
     if interval.duration_minutes < MIN_RECOVERY_MINUTES:
         return None

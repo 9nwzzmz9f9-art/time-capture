@@ -46,9 +46,16 @@ class ControllerTimeLossTests(unittest.TestCase):
     def _stub(self, state: str = "idle", started_minutes_ago: float | None = None):
         timeline = FixedIntervalTimeline(30)
         if started_minutes_ago is not None:
-            timeline.start(
-                datetime.now().astimezone() - timedelta(minutes=started_minutes_ago)
+            # Set the fields directly rather than via start(): these tests exercise
+            # the stepping engine and retry/shutdown logic, not the hour-grid snap
+            # start() now applies, and the real-clock-derived active_start here
+            # isn't grid-aligned, so going through start() would make the number of
+            # boundaries due flaky depending on wall-clock alignment.
+            block_start = datetime.now().astimezone() - timedelta(
+                minutes=started_minutes_ago
             )
+            timeline.active_start = block_start
+            timeline.next_boundary = block_start + timedelta(minutes=30)
         ctl = SimpleNamespace(
             state=state,
             timeline=timeline,
@@ -176,11 +183,18 @@ class ControllerTimeLossTests(unittest.TestCase):
                 self.assertEqual(self.database.list_capture_intervals(), [])
 
     def test_launch_after_crash_adds_one_block_and_pauses(self) -> None:
-        active_start = datetime.now().astimezone() - timedelta(minutes=12)
+        # active_start must be grid-aligned: recovery now caps at the hour-grid
+        # boundary (see timecapture.timeline.next_grid_boundary), and a
+        # wall-clock-derived active_start would make the capped duration depend
+        # on how close it happens to land to the next :00/:30 mark.
+        active_start = datetime(2026, 3, 2, 9, 30).astimezone()
+        now = active_start + timedelta(minutes=12)
         self.database.set_session_state("running", active_start)
         ctl = self._stub("idle")
 
-        message = self.cls._recover_interrupted_session(ctl)
+        with patch("timecapture.controller.datetime") as fake_datetime:
+            fake_datetime.now.return_value = now
+            message = self.cls._recover_interrupted_session(ctl)
 
         pending = self.database.list_capture_intervals(status="pending")
         self.assertEqual(len(pending), 1)
@@ -195,11 +209,14 @@ class ControllerTimeLossTests(unittest.TestCase):
         ctl.scheduler.schedule_at.assert_not_called()
 
     def test_launch_after_long_outage_caps_block_at_one_interval(self) -> None:
-        active_start = datetime.now().astimezone() - timedelta(hours=14)
+        active_start = datetime(2026, 3, 2, 9, 30).astimezone()
+        now = active_start + timedelta(hours=14)
         self.database.set_session_state("running", active_start)
         ctl = self._stub("idle")
 
-        self.cls._recover_interrupted_session(ctl)
+        with patch("timecapture.controller.datetime") as fake_datetime:
+            fake_datetime.now.return_value = now
+            self.cls._recover_interrupted_session(ctl)
 
         pending = self.database.list_capture_intervals(status="pending")
         self.assertEqual(len(pending), 1)
